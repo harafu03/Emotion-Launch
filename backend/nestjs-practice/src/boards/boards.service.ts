@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -18,8 +19,8 @@ export class BoardsService {
   ) {}
 
   // 게시글 생성
-  async create(dto: CreateBoardDto): Promise<Board> {
-    const board = this.boardRepository.create(dto);
+  async create(dto: CreateBoardDto, authorId: string): Promise<Board> {
+    const board = this.boardRepository.create({ ...dto, author: authorId });
 
     return await this.boardRepository.save(board);
   }
@@ -50,18 +51,27 @@ export class BoardsService {
   async update(
     id: number,
     dto: UpdateBoardDto,
+    authorId: string,
   ): Promise<Board> {
     const board = await this.findOne(id);
+    this.assertAuthor(board, authorId);
 
-    Object.assign(board, dto);
+    Object.assign(board, dto, { author: authorId });
 
     return await this.boardRepository.save(board);
   }
 
   // 게시글 삭제
-  async remove(id: number): Promise<void> {
+  async remove(id: number, authorId: string): Promise<void> {
     const board = await this.findOne(id);
+    this.assertAuthor(board, authorId);
 
     await this.boardRepository.remove(board);
+  }
+
+  private assertAuthor(board: Board, authorId: string): void {
+    if (board.author !== authorId) {
+      throw new ForbiddenException('작성자만 게시글을 수정하거나 삭제할 수 있습니다.');
+    }
   }
 }

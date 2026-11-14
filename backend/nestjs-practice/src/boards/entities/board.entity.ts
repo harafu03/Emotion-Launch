@@ -17,7 +17,7 @@ export class Board {
   @Column({ type: 'text' })
   content: string;
 
-  @Column({ type: 'varchar', length: 50 })
+  @Column({ type: 'varchar', length: 64 })
   author: string;
 
   @CreateDateColumn()

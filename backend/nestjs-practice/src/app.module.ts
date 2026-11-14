@@ -3,7 +3,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { BoardsModule } from './boards/boards.module.js';
-
+import { UsersModule } from './users/users.module.js';
+import { EmotionsModule } from './emotions/emotions.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -25,6 +26,8 @@ import { BoardsModule } from './boards/boards.module.js';
     }),
 
     BoardsModule,
+    UsersModule,
+    EmotionsModule,
   ],
 })
 export class AppModule {}

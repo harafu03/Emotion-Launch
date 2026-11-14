@@ -13,9 +13,4 @@ export class CreateBoardDto {
   @IsString()
   @IsNotEmpty()
   content: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(50)
-  author: string;
 }

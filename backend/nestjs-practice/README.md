@@ -25,6 +25,38 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## User authentication
+
+Copy `.env.example` to `.env` and set `JWT_SECRET` to a random secret of at
+least 32 bytes before starting the API.
+
+- `POST /api/users/register` accepts `userId`, `password`, `email`, and
+  `phone_number`.
+- `POST /api/users/login` accepts `userId` and `password`, and returns an
+  `accessToken`.
+- `GET /api/users/me` returns the signed-in user's public profile. Send the
+  token as `Authorization: Bearer <accessToken>`.
+- Creating, editing, and deleting board posts also requires this bearer token.
+  The API sets the author from the token and only permits that author to edit
+  or delete the post.
+
+Passwords are stored as scrypt hashes. The API validates request bodies and
+does not include password hashes in user responses.
+
+## Received emotion history and discussions
+
+When an authenticated user receives a real-time emotion, the API stores it in
+`emotion_histories`. `GET /api/emotion-history` lists only the signed-in
+recipient's history. Recipients can update a private note with
+`PATCH /api/emotion-history/:id` or delete the history with
+`DELETE /api/emotion-history/:id`; deleting a history also removes its comments.
+`GET /api/emotion-history/sent` lists only emotions sent by the signed-in user.
+
+The sender and recipient can open `GET /api/emotion-history/:id` and add
+comments with `POST /api/emotion-history/:id/comments`. Only a comment's author
+can update or delete it. The original received message is immutable, and the
+recipient's private note is not exposed to the sender.
+
 ## Project setup
 
 ```bash
