@@ -1,11 +1,13 @@
 <template>
   <main class="list-container">
-    <h1>{{ activeTab === "received" ? "📥 받은 감정 보관함" : "📤 보낸 감정" }}</h1>
+    <h1>
+      {{ activeTab === "received" ? "📥 받은 감정 보관함" : "📤 보낸 감정" }}
+    </h1>
     <p class="subtitle">
       {{
         activeTab === "received"
           ? "다른 사용자에게 받은 감정은 자동 저장됩니다. 원문은 보존되며 나만의 메모를 남길 수 있습니다."
-          : "내가 다른 사용자에게 보낸 감정과 연결된 토론을 확인할 수 있습니다."
+          : "내가 다른 사용자에게 보낸 감정은 삭제하거나 주워담을 수 없습니다."
       }}
     </p>
 
@@ -43,15 +45,15 @@
       </button>
     </div>
     <p v-else-if="history.length === 0" class="status-msg">
-      {{ activeTab === "received" ? "아직 받은 감정이 없습니다." : "아직 보낸 감정이 없습니다." }}
+      {{
+        activeTab === "received"
+          ? "아직 받은 감정이 없습니다."
+          : "아직 보낸 감정이 없습니다."
+      }}
     </p>
 
     <section v-else class="emotion-grid" aria-label="감정 목록">
-      <article
-        v-for="item in history"
-        :key="item.id"
-        class="emotion-card"
-      >
+      <article v-for="item in history" :key="item.id" class="emotion-card">
         <div class="card-header">
           <div>
             <span class="badge">
@@ -59,7 +61,9 @@
             </span>
             <span class="author">{{ item.anonymousName }}</span>
           </div>
-          <time :datetime="item.createdAt">{{ formatDate(item.createdAt) }}</time>
+          <time :datetime="item.createdAt">{{
+            formatDate(item.createdAt)
+          }}</time>
         </div>
         <h2 class="card-title">{{ item.title }}</h2>
         <p class="card-content">{{ item.content }}</p>
@@ -150,7 +154,10 @@ export default {
         if (await this.handleUnauthorized(response)) return;
         if (!response.ok) {
           throw new Error(
-            await readResponseError(response, "받은 감정을 불러오지 못했습니다."),
+            await readResponseError(
+              response,
+              "받은 감정을 불러오지 못했습니다.",
+            ),
           );
         }
 
@@ -158,7 +165,10 @@ export default {
         if (!Array.isArray(history)) {
           throw new Error("감정 기록 응답 형식이 올바르지 않습니다.");
         }
-        this.history = history.map((item) => ({ ...item, note: item.note || "" }));
+        this.history = history.map((item) => ({
+          ...item,
+          note: item.note || "",
+        }));
       } catch (error) {
         this.error =
           error instanceof TypeError
