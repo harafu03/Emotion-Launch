@@ -1,0 +1,81 @@
+{
+  "review_date": "2026-11-17",
+  "environment": {
+    "node": "v26.13.0",
+    "mysql": "8.0.46",
+    "os": "Linux x86_64",
+    "browser": "Playwright Chromium",
+    "viewports": [
+      1280,
+      390
+    ]
+  },
+  "database_scope": "new temporary harafu_test_* MySQL only; production data untouched",
+  "test_counts": {
+    "backend_unit": 67,
+    "backend_integration": 45,
+    "frontend_unit": 13,
+    "browser_journeys": 5
+  },
+  "production_smoke": [
+    "compiled server startup",
+    "Secure HttpOnly SameSite=Strict refresh cookie",
+    "development billing mutation denied with 403",
+    "SIGTERM shutdown"
+  ],
+  "load_probe": {
+    "sockets": 40,
+    "onlineUsers": 20,
+    "concurrentSends": 20,
+    "duplicateRetries": 20,
+    "sendP50Ms": 444,
+    "sendP95Ms": 749,
+    "totalMs": 1074,
+    "rssMiB": 277
+  },
+  "load_probe_file_time_utc": "2026-11-17T01:01:36.108541+00:00",
+  "npm_audit_including_dev": {
+    "backend": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "frontend": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "root": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    }
+  },
+  "credential_pattern_scan": {
+    "source_files_at_scan_time": 167,
+    "matches": 0,
+    "excluded": [
+      "third-party node_modules",
+      "lockfiles",
+      "binary screenshots",
+      "ignored environment files",
+      "Git history"
+    ]
+  },
+  "known_limitations": [
+    "single-process presence and throttling",
+    "one refresh-token hash per account",
+    "no end-to-end receive ACK or exactly-once guarantee",
+    "no operational TLS/backup/legacy migration/long-duration distributed load validation"
+  ],
+  "operational_decision": "hold public launch pending operational validation and session/scaling policy"
+}

@@ -1,0 +1,6 @@
+# Keep dependency trees, build output, and local credentials out of new changes.
+**/node_modules/
+**/dist/
+**/.env
+**/.env.*
+!**/.env.example

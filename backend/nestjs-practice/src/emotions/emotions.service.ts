@@ -1,58 +1,87 @@
+import { SafetyService } from '../safety/safety.service.js';
+import { PageDto } from '../common/api.dto.js';
 import {
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 
 import { CreateEmotionCommentDto } from './dto/create-emotion-comment.dto.js';
 import { UpdateEmotionCommentDto } from './dto/update-emotion-comment.dto.js';
 import { UpdateEmotionHistoryDto } from './dto/update-emotion-history.dto.js';
-import { EmotionComment } from './entities/emotion-comment.entity.js';
+import { EmotionHistoryComment } from './entities/emotion-history-comment.entity.js';
 import { EmotionHistory } from './entities/emotion-history.entity.js';
+
+export interface PublicEmotionComment {
+  id: number;
+  authorName: string;
+  isMine: boolean;
+  content: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 @Injectable()
 export class EmotionsService {
   constructor(
     @InjectRepository(EmotionHistory)
     private readonly historyRepository: Repository<EmotionHistory>,
-    @InjectRepository(EmotionComment)
-    private readonly commentRepository: Repository<EmotionComment>,
+    @InjectRepository(EmotionHistoryComment)
+    private readonly commentRepository: Repository<EmotionHistoryComment>,
+    private readonly safety: SafetyService,
   ) {}
 
-  async findReceived(receiverId: string): Promise<EmotionHistory[]> {
-    return await this.historyRepository.find({
-      where: { receiverId },
-      order: { createdAt: 'DESC' },
+  async findReceived(receiverId: string, page = new PageDto()) {
+    const blocked = await this.safety.blockedUserIds(receiverId);
+    const histories = await this.historyRepository.find({
+      where: {
+        receiverId,
+        hiddenAt: IsNull(),
+        ...(blocked.length ? { senderId: Not(In(blocked)) } : {}),
+      },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: (page.page - 1) * page.limit,
+      take: page.limit,
     });
+
+    return histories.map((history) => ({
+      id: history.id,
+      anonymousName: history.senderPublicAtSend
+        ? history.anonymousName
+        : '익명 사용자',
+      title: history.title,
+      content: history.content,
+      note: history.note,
+      createdAt: history.createdAt,
+      updatedAt: history.updatedAt,
+    }));
   }
 
-  async findSent(senderId: string): Promise<
+  async findSent(
+    senderId: string,
+    page = new PageDto(),
+  ): Promise<
     Array<
       Pick<
         EmotionHistory,
-        | 'id'
-        | 'senderId'
-        | 'receiverId'
-        | 'anonymousName'
-        | 'title'
-        | 'content'
-        | 'createdAt'
-        | 'updatedAt'
+        'id' | 'anonymousName' | 'title' | 'content' | 'createdAt' | 'updatedAt'
       >
     >
   > {
     const histories = await this.historyRepository.find({
       where: { senderId },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: (page.page - 1) * page.limit,
+      take: page.limit,
     });
 
     return histories.map((history) => ({
       id: history.id,
-      senderId: history.senderId,
-      receiverId: history.receiverId,
-      anonymousName: history.anonymousName,
+      anonymousName: history.senderPublicAtSend
+        ? history.anonymousName
+        : '익명 사용자',
       title: history.title,
       content: history.content,
       createdAt: history.createdAt,
@@ -60,20 +89,25 @@ export class EmotionsService {
     }));
   }
 
-  async findThread(id: number, userId: string) {
+  async findThread(id: number, userId: string, page = new PageDto()) {
     const history = await this.findAccessibleHistory(id, userId);
-    const comments = await this.commentRepository.find({
+    const storedComments = await this.commentRepository.find({
       where: { historyId: id },
-      order: { createdAt: 'ASC' },
+      order: { createdAt: 'ASC', id: 'ASC' },
+      skip: (page.page - 1) * page.limit,
+      take: page.limit,
     });
     const isReceiver = history.receiverId === userId;
+    const comments = storedComments.map((comment) =>
+      this.toPublicComment(comment, userId),
+    );
 
     return {
       history: {
         id: history.id,
-        senderId: history.senderId,
-        receiverId: history.receiverId,
-        anonymousName: history.anonymousName,
+        anonymousName: history.senderPublicAtSend
+          ? history.anonymousName
+          : '익명 사용자',
         title: history.title,
         content: history.content,
         note: isReceiver ? history.note : null,
@@ -88,7 +122,7 @@ export class EmotionsService {
     id: number,
     dto: UpdateEmotionHistoryDto,
     receiverId: string,
-  ): Promise<EmotionHistory> {
+  ) {
     const history = await this.historyRepository.findOne({
       where: { id, receiverId },
     });
@@ -96,8 +130,10 @@ export class EmotionsService {
       throw new NotFoundException('받은 감정 기록을 찾을 수 없습니다.');
     }
 
+    await this.safety.assertLegacyReceipt(history.id, receiverId);
     if (dto.note !== undefined) history.note = dto.note;
-    return await this.historyRepository.save(history);
+    const saved = await this.historyRepository.save(history);
+    return { id: saved.id, note: saved.note, updatedAt: saved.updatedAt };
   }
 
   async removeHistory(id: number, receiverId: string): Promise<void> {
@@ -108,14 +144,16 @@ export class EmotionsService {
       throw new NotFoundException('받은 감정 기록을 찾을 수 없습니다.');
     }
 
-    await this.historyRepository.remove(history);
+    await this.safety.assertLegacyReceipt(history.id, receiverId);
+    history.hiddenAt = new Date();
+    await this.historyRepository.save(history);
   }
 
   async addComment(
     historyId: number,
     dto: CreateEmotionCommentDto,
     userId: string,
-  ): Promise<EmotionComment> {
+  ): Promise<PublicEmotionComment> {
     const history = await this.findAccessibleHistory(historyId, userId);
     const comment = this.commentRepository.create({
       historyId,
@@ -123,7 +161,10 @@ export class EmotionsService {
       authorId: userId,
       content: dto.content,
     });
-    return await this.commentRepository.save(comment);
+    return this.toPublicComment(
+      await this.commentRepository.save(comment),
+      userId,
+    );
   }
 
   async updateComment(
@@ -131,13 +172,16 @@ export class EmotionsService {
     commentId: number,
     dto: UpdateEmotionCommentDto,
     userId: string,
-  ): Promise<EmotionComment> {
+  ): Promise<PublicEmotionComment> {
     await this.findAccessibleHistory(historyId, userId);
     const comment = await this.findComment(historyId, commentId);
     this.assertCommentAuthor(comment, userId);
 
     Object.assign(comment, dto);
-    return await this.commentRepository.save(comment);
+    return this.toPublicComment(
+      await this.commentRepository.save(comment),
+      userId,
+    );
   }
 
   async removeComment(
@@ -163,13 +207,16 @@ export class EmotionsService {
       throw new NotFoundException('토론을 찾을 수 없습니다.');
     }
 
+    await this.safety.assertInteraction(history.senderId, history.receiverId);
+    if (history.receiverId === userId)
+      await this.safety.assertLegacyReceipt(history.id, userId);
     return history;
   }
 
   private async findComment(
     historyId: number,
     commentId: number,
-  ): Promise<EmotionComment> {
+  ): Promise<EmotionHistoryComment> {
     const comment = await this.commentRepository.findOne({
       where: { id: commentId, historyId },
     });
@@ -181,11 +228,28 @@ export class EmotionsService {
   }
 
   private assertCommentAuthor(
-    comment: EmotionComment,
+    comment: EmotionHistoryComment,
     userId: string,
   ): void {
     if (comment.authorId !== userId) {
-      throw new ForbiddenException('댓글 작성자만 수정하거나 삭제할 수 있습니다.');
+      throw new ForbiddenException(
+        '댓글 작성자만 수정하거나 삭제할 수 있습니다.',
+      );
     }
+  }
+
+  private toPublicComment(
+    comment: EmotionHistoryComment,
+    viewerId: string,
+  ): PublicEmotionComment {
+    const isMine = comment.authorId === viewerId;
+    return {
+      id: comment.id,
+      authorName: isMine ? '나' : '익명 사용자',
+      isMine,
+      content: comment.content,
+      createdAt: comment.createdAt,
+      updatedAt: comment.updatedAt,
+    };
   }
 }

@@ -1,10 +1,30 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 
 export class LoginUserDto {
+  @ValidateIf(
+    (dto: LoginUserDto) =>
+      dto.email === undefined || dto.identifier !== undefined,
+  )
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @MinLength(3)
-  @MaxLength(64)
-  userId: string;
+  @IsNotEmpty()
+  @MaxLength(254)
+  identifier?: string;
+
+  // Compatibility for existing API clients. Supply exactly one login field.
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
 
   @IsString()
   @MinLength(8)

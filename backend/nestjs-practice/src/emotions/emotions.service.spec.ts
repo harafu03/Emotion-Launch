@@ -1,17 +1,19 @@
+import { SafetyService } from '../safety/safety.service.js';
+import { IsNull } from 'typeorm';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
-import { EmotionComment } from './entities/emotion-comment.entity.js';
+import { EmotionHistoryComment } from './entities/emotion-history-comment.entity.js';
 import { EmotionHistory } from './entities/emotion-history.entity.js';
 import { EmotionsService } from './emotions.service.js';
 
 describe('EmotionsService history and discussion access', () => {
   let service: EmotionsService;
   let history: EmotionHistory;
-  let comment: EmotionComment;
+  let comment: EmotionHistoryComment;
   let foundHistory: EmotionHistory | null;
-  let foundComment: EmotionComment | null;
+  let foundComment: EmotionHistoryComment | null;
 
   const historyRepository = {
     find: vi.fn(async () => [history]),
@@ -20,13 +22,13 @@ describe('EmotionsService history and discussion access', () => {
     remove: vi.fn(async (value: EmotionHistory) => value),
   };
   const commentRepository = {
-    create: vi.fn((values: Partial<EmotionComment>) =>
+    create: vi.fn((values: Partial<EmotionHistoryComment>) =>
       Object.assign({}, values),
     ),
     find: vi.fn(async () => [comment]),
     findOne: vi.fn(async () => foundComment),
-    save: vi.fn(async (value: EmotionComment) => value),
-    remove: vi.fn(async (value: EmotionComment) => value),
+    save: vi.fn(async (value: EmotionHistoryComment) => value),
+    remove: vi.fn(async (value: EmotionHistoryComment) => value),
   };
 
   beforeEach(async () => {
@@ -35,12 +37,14 @@ describe('EmotionsService history and discussion access', () => {
       senderId: 'sender',
       receiverId: 'receiver',
       anonymousName: '별',
+      senderPublicAtSend: false,
       title: '받은 감정',
       content: '원문',
       note: '나만의 메모',
       createdAt: new Date(),
       updatedAt: new Date(),
       comments: [],
+      hiddenAt: null,
     };
     comment = {
       id: 2,
@@ -59,11 +63,19 @@ describe('EmotionsService history and discussion access', () => {
       providers: [
         EmotionsService,
         {
+          provide: SafetyService,
+          useValue: {
+            blockedUserIds: vi.fn().mockResolvedValue([]),
+            assertInteraction: vi.fn(),
+            assertLegacyReceipt: vi.fn(),
+          },
+        },
+        {
           provide: getRepositoryToken(EmotionHistory),
           useValue: historyRepository,
         },
         {
-          provide: getRepositoryToken(EmotionComment),
+          provide: getRepositoryToken(EmotionHistoryComment),
           useValue: commentRepository,
         },
       ],
@@ -76,8 +88,10 @@ describe('EmotionsService history and discussion access', () => {
     await service.findReceived('receiver');
 
     expect(historyRepository.find).toHaveBeenCalledWith({
-      where: { receiverId: 'receiver' },
-      order: { createdAt: 'DESC' },
+      where: { receiverId: 'receiver', hiddenAt: IsNull() },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: 0,
+      take: 20,
     });
   });
 
@@ -86,9 +100,14 @@ describe('EmotionsService history and discussion access', () => {
 
     expect(historyRepository.find).toHaveBeenCalledWith({
       where: { senderId: 'sender' },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: 0,
+      take: 20,
     });
     expect(sentHistory[0]).not.toHaveProperty('note');
+    expect(sentHistory[0]).not.toHaveProperty('senderId');
+    expect(sentHistory[0]).not.toHaveProperty('receiverId');
+    expect(sentHistory[0].anonymousName).toBe('익명 사용자');
   });
 
   it('allows both participants to read the thread but keeps notes private', async () => {
@@ -97,7 +116,19 @@ describe('EmotionsService history and discussion access', () => {
 
     const senderThread = await service.findThread(1, 'sender');
     expect(senderThread.history.note).toBeNull();
-    expect(senderThread.comments).toEqual([comment]);
+    expect(senderThread.comments).toEqual([
+      {
+        id: comment.id,
+        authorName: '나',
+        isMine: true,
+        content: comment.content,
+        createdAt: comment.createdAt,
+        updatedAt: comment.updatedAt,
+      },
+    ]);
+    expect(senderThread.comments[0]).not.toHaveProperty('authorId');
+    expect(senderThread.history).not.toHaveProperty('senderId');
+    expect(senderThread.history).not.toHaveProperty('receiverId');
 
     await expect(service.findThread(1, 'outsider')).rejects.toBeInstanceOf(
       NotFoundException,
@@ -140,9 +171,9 @@ describe('EmotionsService history and discussion access', () => {
     await expect(
       service.updateComment(1, 2, { content: '수정' }, 'receiver'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.removeComment(1, 2, 'receiver')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      service.removeComment(1, 2, 'receiver'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(commentRepository.save).not.toHaveBeenCalled();
     expect(commentRepository.remove).not.toHaveBeenCalled();
 

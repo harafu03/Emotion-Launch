@@ -1,293 +1,222 @@
-<template>
-  <div class="emotion-container">
-    <h2>🚀 익명 감정 발사대</h2>
-    <p class="subtitle">
-      마음속 감정을 적어 발사하면, 접속 중인 누군가에게 랜덤으로 날아갑니다!
-    </p>
-
-    <!-- 감정 작성 폼 -->
-    <div class="fire-form">
-      <input
-        v-model="form.anonymousName"
-        placeholder="익명 닉네임 (예: 졸린 다람쥐)"
-        maxlength="20"
-      />
-      <input
-        v-model="form.title"
-        placeholder="제목을 입력하세요"
-        maxlength="50"
-      />
-      <textarea
-        v-model="form.content"
-        placeholder="오늘 어떤 감정을 느끼셨나요? 마음껏 적어주세요..."
-        rows="5"
-      ></textarea>
-
-      <button class="fire-btn" :disabled="sending" @click="fireEmotion">
-        {{ sending ? "전달 중..." : "감정 발사하기 🌌" }}
-      </button>
-      <p v-if="sendStatus" class="send-status" role="status">
-        {{ sendStatus }}
-        <router-link
-          v-if="sentHistoryId"
-          :to="`/emotion-history/${sentHistoryId}`"
-        >
-          토론에 참여하기
-        </router-link>
-      </p>
-      <p v-if="connectionError" class="send-error" role="alert">
-        {{ connectionError }}
-      </p>
-    </div>
-
-    <!-- 실시간으로 나에게 감정이 꽂혔을 때 뜨는 팝업 모달 -->
-    <div v-if="incomingEmotion" class="popup-overlay">
-      <div class="popup-card">
-        <h3>✨ 누군가로부터 감정이 도착했습니다!</h3>
-        <div class="emotion-meta">
-          <span
-            ><strong>보낸이:</strong> {{ incomingEmotion.anonymousName }}</span
-          >
-        </div>
-        <h4 class="emotion-title">{{ incomingEmotion.title }}</h4>
-        <p class="emotion-content">{{ incomingEmotion.content }}</p>
-
-        <div class="popup-actions">
-          <router-link
-            class="discussion-link"
-            :to="`/emotion-history/${incomingEmotion.id}`"
-          >
-            감정에 답글 남기기
-          </router-link>
-          <button class="close-btn" @click="incomingEmotion = null">
-            확인 완료
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-</template>
-
-<script>
-import { connectSocket } from "@/socket";
-
-export default {
-  name: "EmotionView",
-  data() {
-    return {
-      socket: null,
-      form: {
-        anonymousName: "",
-        title: "",
-        content: "",
-      },
-      incomingEmotion: null, // 실시간으로 수신된 랜덤 감정 데이터
-      sending: false,
-      sendStatus: "",
-      sentHistoryId: null,
-      connectionError: "",
-      socketHandlers: null,
-    };
-  },
-  mounted() {
-    const token = window.localStorage.getItem("accessToken");
-    this.socket = connectSocket(token);
-    this.socketHandlers = {
-      receiveEmotion: (data) => {
-        this.incomingEmotion = data;
-      },
-      emotionSent: ({ historyId }) => {
-        this.sending = false;
-        this.sentHistoryId = historyId;
-        this.sendStatus = "감정이 전달되고 보관함에 저장되었습니다.";
-        this.form.title = "";
-        this.form.content = "";
-      },
-      notice: (result) => {
-        this.sending = false;
-        this.sendStatus = result.message;
-      },
-      connect_error: () => {
-        this.connectionError = "실시간 연결에 실패했습니다. 다시 접속해 주세요.";
-      },
-      disconnect: () => {
-        if (this.sending) {
-          this.sending = false;
-          this.sendStatus = "연결이 끊겼습니다. 전달 여부를 확인해 주세요.";
-        }
-      },
-    };
-    for (const [event, handler] of Object.entries(this.socketHandlers)) {
-      this.socket.on(event, handler);
-    }
-  },
-  methods: {
-    fireEmotion() {
-      if (this.sending) return;
-      if (!this.form.anonymousName.trim()) {
-        alert("익명 닉네임을 입력해주세요!");
-        return;
-      }
-      if (!this.form.title.trim() || !this.form.content.trim()) {
-        alert("제목과 내용을 모두 입력해주세요!");
-        return;
-      }
-
-      if (!this.socket?.connected) {
-        this.connectionError = "실시간 서버에 연결되지 않았습니다.";
-        return;
-      }
-
-      this.connectionError = "";
-      this.sendStatus = "다른 사용자에게 전달하는 중...";
-      this.sentHistoryId = null;
-      this.sending = true;
-      this.socket.emit("fireEmotion", this.form);
-    },
-  },
-  unmounted() {
-    if (this.socket && this.socketHandlers) {
-      for (const [event, handler] of Object.entries(this.socketHandlers)) {
-        this.socket.off(event, handler);
-      }
-    }
-  },
-};
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useDispatchStore } from "@/stores/dispatch";
+import { useSessionStore } from "@/stores/session";
+import { useRealtimeStore } from "@/stores/realtime";
+import { errorMessage } from "@/api/client";
+import { emotionTypes, planName, deliveryFailure } from "@/lib/format";
+import PageHeader from "@/components/PageHeader.vue";
+import StatePanel from "@/components/StatePanel.vue";
+const dispatch = useDispatchStore();
+const session = useSessionStore();
+const realtime = useRealtimeStore();
+const title = ref(dispatch.pending?.title.replace(/^\[[^\]]+\]\s*/, "") ?? "");
+const content = ref(dispatch.pending?.content ?? "");
+const count = ref(dispatch.pending?.recipientCount ?? 1);
+const mood = ref(dispatch.pending?.title.match(/^\[([^\]]+)\]/)?.[1] ?? "기쁨");
+const loading = ref(true);
+const error = ref("");
+const now = ref(Date.now());
+const remaining = computed(() =>
+  Math.max(
+    0,
+    Math.ceil(
+      (new Date(dispatch.nextAvailableAt ?? 0).getTime() - now.value) / 1000,
+    ),
+  ),
+);
+const timer = window.setInterval(() => {
+  now.value = Date.now();
+}, 1000);
+const poller = window.setInterval(() => {
+  if (dispatch.isProcessing) void dispatch.poll();
+}, 3000);
+onUnmounted(() => {
+  clearInterval(timer);
+  clearInterval(poller);
+});
+async function load() {
+  loading.value = true;
+  error.value = "";
+  try {
+    await Promise.all([dispatch.load(), session.loadSettings()]);
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(load);
+async function send() {
+  await dispatch.send(
+    `[${mood.value}] ${title.value}`,
+    content.value,
+    count.value,
+  );
+}
 </script>
-
-<style scoped>
-.emotion-container {
-  max-width: 600px;
-  margin: 40px auto;
-  padding: 20px;
-  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-  text-align: center;
-}
-.subtitle {
-  color: #666;
-  margin-bottom: 25px;
-}
-.send-status,
-.send-error {
-  margin: 0;
-  color: #5268d8;
-  font-size: 13px;
-}
-.send-error {
-  color: #b42318;
-}
-.fire-form {
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-  background: #f9f9f9;
-  padding: 25px;
-  border-radius: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-}
-.fire-form input,
-.fire-form textarea {
-  padding: 12px;
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  font-size: 14px;
-}
-.fire-btn {
-  background: linear-gradient(135deg, #6e8efb, #a777e3);
-  color: white;
-  border: none;
-  padding: 14px;
-  font-size: 16px;
-  font-weight: bold;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-.fire-btn:hover {
-  opacity: 0.9;
-}
-.fire-btn:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
-/* 팝업 모달 스타일 */
-.popup-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 1000;
-}
-.popup-card {
-  background: white;
-  width: 90%;
-  max-width: 450px;
-  padding: 30px;
-  border-radius: 16px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-  text-align: left;
-  animation: popIn 0.3s ease-out;
-}
-.popup-card h3 {
-  color: #ff6b6b;
-  margin-top: 0;
-  text-align: center;
-}
-.emotion-meta {
-  font-size: 13px;
-  color: #888;
-  margin-bottom: 10px;
-  border-bottom: 1px solid #eee;
-  padding-bottom: 8px;
-}
-.emotion-title {
-  font-size: 18px;
-  color: #333;
-  margin: 10px 0;
-}
-.emotion-content {
-  background: #fff8f8;
-  padding: 15px;
-  border-radius: 8px;
-  color: #555;
-  line-height: 1.5;
-  min-height: 80px;
-}
-.close-btn {
-  width: 100%;
-  margin-top: 20px;
-  background: #333;
-  color: white;
-  border: none;
-  padding: 10px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.discussion-link {
-  display: block;
-  margin-top: 20px;
-  color: #5268d8;
-  font-weight: 600;
-  text-align: center;
-  text-decoration: none;
-}
-.popup-actions .close-btn {
-  margin-top: 12px;
-}
-@keyframes popIn {
-  0% {
-    transform: scale(0.8);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-</style>
+<template>
+  <PageHeader
+    eyebrow="SEND A LITTLE HEART"
+    title="오늘의 마음을 보내요"
+    description="당신의 이야기가 누군가에게 작은 위로가 될지도 몰라요."
+  /><StatePanel :loading="loading" :error="error" @retry="load"
+    >
+<div class="compose-grid">
+      <section class="card">
+        <form class="grid gap-5" @submit.prevent="send">
+          <fieldset
+            :disabled="
+              dispatch.busy || !!dispatch.pending || dispatch.isProcessing
+            "
+            class="grid gap-5"
+          >
+            <legend class="card-title mb-5">어떤 마음을 담을까요?</legend>
+            <div class="mood-options">
+              <button
+                v-for="item in emotionTypes"
+                :key="item.id"
+                type="button"
+                :class="['mood-choice', { selected: mood === item.name }]"
+                :aria-pressed="mood === item.name"
+                @click="mood = item.name"
+              >
+                {{ item.name }}
+              </button>
+            </div>
+            <label class="field"
+              >편지 제목<input
+                v-model.trim="title"
+                required
+                :maxlength="50 - mood.length - 3"
+                placeholder="지금 떠오르는 마음 한 줄" /></label
+            ><label class="field"
+              >나누고 싶은 이야기<textarea
+                v-model.trim="content"
+                required
+                maxlength="10000"
+                rows="8"
+                placeholder="잘 정리되지 않은 마음도 괜찮아요. 천천히 적어보세요."
+              ></textarea
+              ><span class="field-hint text-right"
+                >{{ content.length }} / 10,000</span
+              ></label
+            ><label class="field"
+              >마음을 전할 인원 <strong>{{ count }}명</strong
+              ><input
+                v-model.number="count"
+                type="range"
+                min="1"
+                :max="dispatch.subscription?.maxRecipients ?? 10" /><input
+                v-model.number="count"
+                aria-label="전송 대상 인원"
+                type="number"
+                min="1"
+                :max="dispatch.subscription?.maxRecipients ?? 10"
+                required
+            /></label>
+          </fieldset>
+          <p class="muted">
+            {{
+              session.settings?.sender_public
+                ? "닉네임 공개 · 현재 닉네임이 함께 전달돼요."
+                : "익명 발송 · 당신의 아이디는 전달되지 않아요."
+            }}
+            <RouterLink class="text-link" to="/settings">변경</RouterLink>
+          </p>
+          <p v-if="dispatch.error" class="error-text" role="alert">
+            {{ dispatch.error }}
+          </p>
+          <p v-if="remaining" class="success-text" role="status">
+            다음 마음까지 {{ Math.floor(remaining / 60) }}분
+            {{ remaining % 60 }}초, 잠시 쉬어가요.
+          </p>
+          <button
+            class="btn btn-primary"
+            :disabled="
+              dispatch.busy ||
+              (!dispatch.pending && remaining > 0) ||
+              !title ||
+              !content
+            "
+          >
+            {{
+              dispatch.busy
+                ? "마음을 전하고 있어요…"
+                : dispatch.pending
+                  ? "같은 편지로 전송 확인하기"
+                  : "마음 발사하기 ↗"
+            }}
+          </button>
+          <p v-if="dispatch.pending" class="field-hint">
+            결과를 확인할 때까지 같은 편지를 유지해요. 다시 누르면 중복 발사
+            없이 이어서 확인합니다.
+          </p>
+        </form>
+      </section>
+      <aside class="grid gap-5 content-start">
+        <section class="card">
+          <p class="eyebrow">YOUR LETTER PLAN</p>
+          <h2 class="card-title">
+            {{ planName[dispatch.subscription?.plan ?? "FREE"] }}
+          </h2>
+          <p class="muted mt-3">
+            최대 {{ dispatch.subscription?.maxRecipients ?? 10 }}명 ·
+            {{ (dispatch.subscription?.cooldownSeconds ?? 900) / 60 }}분 간격
+          </p>
+          <p class="muted mt-4">
+            현재 {{ realtime.onlineCount ?? "…" }}명이 함께하고 있어요.
+            온라인이며 수신을 허용한 사용자 중 서버가 무작위로 선정해요.
+          </p>
+          <p class="field-hint mt-3">
+            차단 관계와 수신 한도를 제외합니다. 대상이 부족하면 일부에게만
+            전달될 수 있어요.
+          </p>
+        </section>
+        <section v-if="dispatch.result" class="card" aria-live="polite">
+          <p class="eyebrow">DELIVERY RESULT</p>
+          <h2 class="card-title">
+            {{
+              dispatch.result.status === "processing"
+                ? "아직 전달 중이에요"
+                : dispatch.result.deliveredCount
+                  ? "마음이 닿았어요"
+                  : "이번에는 닿지 못했어요"
+            }}
+          </h2>
+          <div class="result-numbers mt-5">
+            <div>
+              <strong>{{ dispatch.result.deliveredCount }}</strong><small
+                >전달 완료</small
+              >
+            </div>
+            <div>
+              <strong>{{ dispatch.result.failedCount }}</strong><small
+                >미전달</small
+              >
+            </div>
+            <div>
+              <strong>{{ dispatch.result.pendingCount }}</strong><small
+                >확인 중</small
+              >
+            </div>
+          </div>
+          <p
+            v-for="reason in dispatch.result.failureReasons"
+            :key="reason"
+            class="muted mt-3"
+          >
+            {{ deliveryFailure(reason) }}
+          </p>
+          <RouterLink
+            v-if="dispatch.result.emotionId"
+            class="btn btn-secondary mt-5 w-full"
+            :to="`/emotions/${dispatch.result.emotionId}`"
+            >편지와 토론 보기</RouterLink
+          >
+        </section>
+      </aside>
+    </div>
+</StatePanel
+  >
+</template>

@@ -1,3 +1,5 @@
+import { WriteRateGuard } from '../common/write-rate.guard.js';
+import { PageDto } from '../common/api.dto.js';
 import {
   Body,
   Controller,
@@ -7,6 +9,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 
@@ -18,26 +21,30 @@ import { UpdateEmotionHistoryDto } from './dto/update-emotion-history.dto.js';
 import { EmotionsService } from './emotions.service.js';
 
 @Controller('emotion-history')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, WriteRateGuard)
 export class EmotionsController {
   constructor(private readonly emotionsService: EmotionsService) {}
 
   @Get()
-  findReceived(@CurrentUser() user: { userId: string }) {
-    return this.emotionsService.findReceived(user.userId);
+  findReceived(
+    @CurrentUser() user: { userId: string },
+    @Query() page: PageDto,
+  ) {
+    return this.emotionsService.findReceived(user.userId, page);
   }
 
   @Get('sent')
-  findSent(@CurrentUser() user: { userId: string }) {
-    return this.emotionsService.findSent(user.userId);
+  findSent(@CurrentUser() user: { userId: string }, @Query() page: PageDto) {
+    return this.emotionsService.findSent(user.userId, page);
   }
 
   @Get(':id')
   findThread(
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() user: { userId: string },
+    @Query() page: PageDto,
   ) {
-    return this.emotionsService.findThread(id, user.userId);
+    return this.emotionsService.findThread(id, user.userId, page);
   }
 
   @Patch(':id')
@@ -73,12 +80,7 @@ export class EmotionsController {
     @Body() dto: UpdateEmotionCommentDto,
     @CurrentUser() user: { userId: string },
   ) {
-    return this.emotionsService.updateComment(
-      id,
-      commentId,
-      dto,
-      user.userId,
-    );
+    return this.emotionsService.updateComment(id, commentId, dto, user.userId);
   }
 
   @Delete(':id/comments/:commentId')

@@ -1,74 +1,74 @@
 import { ForbiddenException } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
-
+import type { DataSource } from 'typeorm';
+import type { SafetyService } from '../safety/safety.service.js';
 import { Board } from './entities/board.entity.js';
 import { BoardsService } from './boards.service.js';
-
-describe('BoardsService ownership', () => {
+describe('BoardsService ownership and response privacy', () => {
   let service: BoardsService;
   let board: Board;
-
-  const boardRepository = {
-    create: vi.fn((values: Partial<Board>) => ({ ...board, ...values })),
-    save: vi.fn((value: Board) => Promise.resolve(value)),
-    find: vi.fn(() => Promise.resolve([])),
-    findOne: vi.fn(() => Promise.resolve(board)),
-    remove: vi.fn((value: Board) => Promise.resolve(value)),
+  const repo = {
+    create: vi.fn((values: Partial<Board>) =>
+      Object.assign(new Board(), values),
+    ),
+    save: vi.fn(async (value: Board) => value),
+    findOneBy: vi.fn(async () => board),
+    update: vi.fn(async (_where: unknown, changes: Partial<Board>) => {
+      Object.assign(board, changes);
+      return { affected: 1 };
+    }),
+    delete: vi.fn(async () => ({ affected: 1 })),
   };
-
-  beforeEach(async () => {
-    board = {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    board = Object.assign(new Board(), {
       id: 1,
+      type: 'anonymous',
       title: 'Original',
       content: 'Content',
       author: 'owner',
       createdAt: new Date(),
       updatedAt: new Date(),
-    };
-    vi.clearAllMocks();
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        BoardsService,
-        { provide: getRepositoryToken(Board), useValue: boardRepository },
-      ],
-    }).compile();
-
-    service = module.get<BoardsService>(BoardsService);
+    });
+    service = new BoardsService(
+      { getRepository: () => repo } as unknown as DataSource,
+      { assertInteraction: vi.fn() } as unknown as SafetyService,
+    );
   });
-
-  it('uses the authenticated user as the author when creating a post', async () => {
+  it('does not disclose anonymous author IDs on create or read', async () => {
     const created = await service.create(
-      { title: 'New post', content: 'Content' },
+      { type: 'anonymous', title: 'New', content: 'Content' },
       'owner',
     );
-
-    expect(created.author).toBe('owner');
+    expect(created).not.toHaveProperty('author');
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ author: 'owner' }),
+    );
+    const read = await service.findOne(1, 'other');
+    expect(read).not.toHaveProperty('author');
+    expect(read.isMine).toBe(false);
   });
-
-  it('rejects edits by another user and preserves the original author', async () => {
+  it('only updates supplied content fields after checking ownership', async () => {
     await expect(
-      service.update(1, { title: 'Changed' }, 'another-user'),
+      service.update(1, { title: 'Changed' }, 'other'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(boardRepository.save).not.toHaveBeenCalled();
-
-    const updateWithChangedAuthor = {
-      title: 'Changed',
-      author: 'another-user',
-    };
-    await service.update(1, updateWithChangedAuthor, 'owner');
-    expect(board.title).toBe('Changed');
+    expect(repo.update).not.toHaveBeenCalled();
+    await service.update(
+      1,
+      { title: 'Changed', author: 'forged' } as { title: string },
+      'owner',
+    );
     expect(board.author).toBe('owner');
+    expect(repo.update).toHaveBeenCalledWith(
+      { id: 1, author: 'owner' },
+      { title: 'Changed' },
+    );
   });
-
-  it('rejects deletion by another user', async () => {
-    await expect(service.remove(1, 'another-user')).rejects.toBeInstanceOf(
+  it('permits only the author to delete', async () => {
+    await expect(service.remove(1, 'other')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(boardRepository.remove).not.toHaveBeenCalled();
-
+    expect(repo.delete).not.toHaveBeenCalled();
     await service.remove(1, 'owner');
-    expect(boardRepository.remove).toHaveBeenCalledWith(board);
+    expect(repo.delete).toHaveBeenCalledWith({ id: 1, author: 'owner' });
   });
 });

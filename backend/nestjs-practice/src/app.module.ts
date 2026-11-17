@@ -1,3 +1,5 @@
+import { SafetyModule } from './safety/safety.module.js';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -21,10 +23,13 @@ import { EmotionsModule } from './emotions/emotions.module.js';
         password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_DATABASE'),
         autoLoadEntities: true,
-        synchronize: true,
+        // Schema changes are managed only through reviewed migrations.
+        synchronize: false,
       }),
     }),
 
+    SafetyModule,
+    SubscriptionsModule,
     BoardsModule,
     UsersModule,
     EmotionsModule,
