@@ -1,3 +1,4 @@
+import { AddUserSuspension1810000000000 } from './migrations/1810000000000-AddUserSuspension.js';
 import { AddEmotionTemperature1800000000000 } from './migrations/1800000000000-AddEmotionTemperature.js';
 import { BoardComment } from '../boards/entities/board-comment.entity.js';
 import { EmotionDispatch } from '../emotions/entities/emotion-dispatch.entity.js';
@@ -64,6 +65,7 @@ export default new DataSource({
     AddUserSettings1780000000000,
     AddCommunityFeatures1790000000000,
     AddEmotionTemperature1800000000000,
+    AddUserSuspension1810000000000,
   ],
   synchronize: false,
 });

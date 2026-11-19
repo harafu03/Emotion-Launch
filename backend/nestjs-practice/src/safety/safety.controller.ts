@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseIntPipe,
   Patch,
@@ -55,10 +56,19 @@ export class SafetyController {
 @UseGuards(JwtAuthGuard, AdminGuard, WriteRateGuard)
 export class AdminReportsController {
   constructor(private readonly service: SafetyService) {}
-  @Get() list(@Query() q: PageDto) {
+  @Header('Cache-Control', 'no-store')
+  @Get()
+  list(@Query() q: PageDto) {
     return this.service.adminReports(q);
   }
-  @Patch(':id') review(
+  @Header('Cache-Control', 'no-store')
+  @Get(':id/target')
+  target(@Param('id', ParseIntPipe) id: number) {
+    return this.service.adminReportTarget(id);
+  }
+  @Header('Cache-Control', 'no-store')
+  @Patch(':id')
+  review(
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() u: { userId: string },
     @Body() dto: ReviewReportDto,

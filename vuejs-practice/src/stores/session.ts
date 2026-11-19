@@ -8,19 +8,22 @@ import {
   onSession,
   refreshSession,
 } from "@/api/client";
-import type { PublicUser, Settings } from "@/api/types";
+import type { AuthResponse, PublicUser, Settings } from "@/api/types";
 export const useSessionStore = defineStore("session", () => {
   const user = ref<PublicUser | null>(null);
+  const role = ref<AuthResponse["user"]["role"] | null>(null);
   const token = ref<string | null>(null);
   const settings = ref<Settings | null>(null);
   const initialized = ref(false);
   const bootstrapError = ref("");
   let initializing: Promise<void> | null = null;
   const authenticated = computed(() => !!user.value && !!token.value);
+  const isAdmin = computed(() => authenticated.value && role.value === "admin");
   const displayName = computed(() => settings.value?.nickname || "마음 여행자");
   onSession((value) => {
     if (user.value?.userId !== value?.user.userId) settings.value = null;
     user.value = value?.user ?? null;
+    role.value = value?.user.role ?? null;
     token.value = value?.accessToken ?? null;
     if (!value) settings.value = null;
   });
@@ -74,6 +77,7 @@ export const useSessionStore = defineStore("session", () => {
     settings,
     initialized,
     authenticated,
+    isAdmin,
     displayName,
     bootstrapError,
     bootstrap,

@@ -9,7 +9,7 @@ export interface AuthResponse {
   accessToken: string;
   tokenType: "Bearer";
   expiresIn: number;
-  user: PublicUser;
+  user: PublicUser & { role: "user" | "admin" };
 }
 export interface Settings {
   nickname: string | null;

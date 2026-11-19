@@ -2,6 +2,7 @@ import {
   CanActivate,
   ExecutionContext,
   ForbiddenException,
+  UnauthorizedException,
   Injectable,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -13,12 +14,17 @@ export class AdminGuard implements CanActivate {
   constructor(@InjectDataSource() private readonly db: DataSource) {}
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    if (!request.user) throw new UnauthorizedException();
     const admin = await this.db
       .getRepository(User)
       .createQueryBuilder('u')
-      .addSelect('u.role')
+      .select('u.userId')
       .where('u.userId = :id', { id: request.user.userId })
       .andWhere('u.role = :role', { role: 'admin' })
+      .andWhere('u.deletedAt IS NULL AND u.suspendedAt IS NULL')
+      .andWhere('u.authVersion = :version', {
+        version: request.user.authVersion,
+      })
       .getOne();
     if (!admin) throw new ForbiddenException('관리자 권한이 필요합니다.');
     return true;

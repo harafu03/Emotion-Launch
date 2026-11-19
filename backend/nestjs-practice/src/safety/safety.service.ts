@@ -250,16 +250,120 @@ export class SafetyService {
     });
     return pageResult(reports, total, page);
   }
+
+  async adminReportTarget(id: number) {
+    const report = await this.db.getRepository(Report).findOneBy({ id });
+    if (!report) throw new NotFoundException('신고를 찾을 수 없습니다.');
+    const { targetType, targetId, reason, description } = report;
+    const target = await this.findReportTarget(targetType, targetId);
+    return { targetType, targetId, reason, description, target };
+  }
+
+  private async findReportTarget(type: string, targetId: string) {
+    if (type === 'user') {
+      return this.db.getRepository(User).findOne({
+        where: { userId: targetId },
+        select: {
+          userId: true,
+          nickname: true,
+          deletedAt: true,
+          suspendedAt: true,
+        },
+      });
+    }
+    const id = Number(targetId);
+    if (!Number.isSafeInteger(id) || id < 1) return null;
+
+    switch (type) {
+      case 'post':
+        return this.db.getRepository(Board).findOne({
+          where: { id },
+          select: { id: true, title: true, content: true, author: true },
+        });
+      case 'board_comment':
+        return this.db.getRepository(BoardComment).findOne({
+          where: { id },
+          select: { id: true, boardId: true, authorId: true, content: true },
+        });
+      case 'emotion':
+        return this.db.getRepository(Emotion).findOne({
+          where: { id },
+          select: {
+            id: true,
+            title: true,
+            content: true,
+            authorId: true,
+            senderDeletedAt: true,
+          },
+        });
+      case 'comment':
+        return this.db.getRepository(EmotionComment).findOne({
+          where: { id },
+          select: {
+            id: true,
+            emotionId: true,
+            authorId: true,
+            content: true,
+            deletedAt: true,
+          },
+        });
+      case 'conversation':
+        return this.db.getRepository(Conversation).findOne({
+          where: { id },
+          select: {
+            id: true,
+            emotionAuthorId: true,
+            commentAuthorId: true,
+            emotionId: true,
+          },
+        });
+      default:
+        return null;
+    }
+  }
   async review(id: number, adminId: string, dto: ReviewReportDto) {
-    const result = await this.db.getRepository(Report).update(
-      { id },
-      {
+    return this.db.transaction(async (manager) => {
+      const reports = manager.getRepository(Report);
+      const report = await reports.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!report) throw new NotFoundException();
+
+      let accountSuspended = false;
+      if (
+        dto.status === 'resolved' &&
+        report.status !== 'resolved' &&
+        report.reportedUserId
+      ) {
+        const result = await manager.getRepository(User).update(
+          {
+            userId: report.reportedUserId,
+            role: 'user',
+            suspendedAt: IsNull(),
+            deletedAt: IsNull(),
+          },
+          {
+            suspendedAt: new Date(),
+            refreshTokenHash: null,
+            refreshTokenExpiresAt: null,
+            authVersion: () => '`auth_version` + 1',
+          },
+        );
+        accountSuspended = result.affected === 1;
+      }
+
+      await reports.update(id, {
         status: dto.status,
         resolutionReason: dto.resolutionReason,
         reviewedBy: adminId,
-      },
-    );
-    if (!result.affected) throw new NotFoundException();
-    return { id, status: dto.status, resolutionReason: dto.resolutionReason };
+      });
+      return {
+        id,
+        status: dto.status,
+        resolutionReason: dto.resolutionReason,
+        accountSuspended,
+      };
+    });
   }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { submitOnEnter } from "@/lib/forms";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { chatsApi } from "@/api";
@@ -250,8 +251,9 @@ async function send() {
               maxlength="10000"
               rows="2"
               placeholder="따뜻한 한마디를 건네보세요."
-            ></textarea></label
+              @keydown.enter="submitOnEnter"></textarea></label
           ><button
+            type="submit"
             class="btn btn-primary justify-self-end"
             :disabled="busy || !content"
           >

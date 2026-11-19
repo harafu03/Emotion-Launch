@@ -7,6 +7,8 @@ import { JwtAuthGuard } from '../users/jwt-auth.guard.js';
 import { JwtTokenService } from '../users/jwt-token.service.js';
 import { WriteRateGuard } from '../common/write-rate.guard.js';
 import { SafetyService } from './safety.service.js';
+import { AdminDashboardController } from './admin-dashboard.controller.js';
+import { AdminDashboardService } from './admin-dashboard.service.js';
 import { AdminGuard } from './admin.guard.js';
 import {
   SafetyController,
@@ -17,12 +19,17 @@ import {
   imports: [TypeOrmModule.forFeature([User, UserBlock, Report])],
   providers: [
     SafetyService,
+    AdminDashboardService,
     AdminGuard,
     JwtAuthGuard,
     JwtTokenService,
     WriteRateGuard,
   ],
-  controllers: [SafetyController, AdminReportsController],
+  controllers: [
+    SafetyController,
+    AdminReportsController,
+    AdminDashboardController,
+  ],
   exports: [SafetyService, WriteRateGuard],
 })
 export class SafetyModule {}

@@ -62,6 +62,13 @@ watch(
   { immediate: true },
 );
 watch(
+  () => session.isAdmin,
+  (isAdmin) => {
+    if (!isAdmin && session.authenticated && route.meta.requiresAdmin)
+      void router.replace({ name: "home" });
+  },
+);
+watch(
   () => route.fullPath,
   () => {
     menuOpen.value = false;
@@ -156,6 +163,12 @@ async function logout() {
           <AppIcon name="chevron" :size="15"
         /></RouterLink>
         <nav aria-label="내 계정">
+          <RouterLink
+            v-if="session.isAdmin"
+            to="/admin"
+            class="nav-link"
+            active-class="active"
+          ><AppIcon name="settings" />관리자 대시보드</RouterLink>
           <RouterLink to="/settings" class="nav-link" active-class="active"
             ><AppIcon name="settings" />수신 설정</RouterLink
           ><RouterLink to="/me" class="nav-link" active-class="active"
@@ -213,7 +226,7 @@ async function logout() {
           <AppIcon name="leaf" :size="35" />
           <p>마음 쉼터를 준비하고 있어요.</p>
         </div>
-        <RouterView v-else v-slot="{ Component }">
+        <RouterView v-else-if="!route.meta.requiresAdmin || session.isAdmin" v-slot="{ Component }">
           <Transition name="page" mode="out-in">
             <div :key="(session.user?.userId ?? 'guest') + route.fullPath">
               <component
@@ -303,6 +316,7 @@ async function logout() {
           { to: '/me', name: '나의 공간', icon: 'user' },
           { to: '/settings', name: '수신 설정', icon: 'settings' },
           { to: '/subscriptions', name: '구독 관리', icon: 'crown' },
+          ...(session.isAdmin ? [{ to: '/admin', name: '관리자 대시보드', icon: 'settings' }] : []),
         ]"
         :key="item.to"
         :to="item.to"

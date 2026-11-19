@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { submitOnEnter } from "@/lib/forms";
 import { onMounted, ref } from "vue";
 import { boardsApi, emotionsApi, chatsApi } from "@/api";
 import type { Comment, Page } from "@/api/types";
@@ -92,8 +93,8 @@ async function invite(c: Comment) {
       :empty="data?.items.length === 0"
       title="첫 번째 다정함을 남겨주세요."
       @retry="refresh"
-      >
-<article
+    >
+      <article
         v-for="c in data?.items"
         :key="c.id"
         class="story-row"
@@ -118,9 +119,9 @@ async function invite(c: Comment) {
             v-model.trim="editContent"
             required
             maxlength="10000"
-          ></textarea>
+            @keydown.enter="submitOnEnter"></textarea>
           <div class="flex gap-2">
-            <button class="btn btn-primary" :disabled="busy">수정 저장</button
+            <button class="btn btn-primary" :disabled="busy">수정</button
             ><button
               type="button"
               class="btn btn-quiet"
@@ -134,24 +135,20 @@ async function invite(c: Comment) {
           {{ c.deleted ? "삭제된 댓글이에요." : c.content }}
         </p>
         <div v-if="!c.deleted" class="flex gap-4 flex-wrap mt-2">
-          <template v-if="c.isMine"
-            >
-<button
+          <template v-if="c.isMine">
+            <button
               class="text-link"
               @click="
                 editing = c.id;
                 editContent = c.content ?? '';
               "
             >
-              수정
-</button
+              수정</button
             ><button class="text-link" :disabled="busy" @click="remove(c)">
               삭제
-            </button>
-</template
-          ><template v-else
-            >
-<button
+            </button> </template
+          ><template v-else>
+            <button
               class="text-link"
               @click="
                 ui.report = {
@@ -160,8 +157,7 @@ async function invite(c: Comment) {
                 }
               "
             >
-              신고
-</button
+              신고</button
             ><button
               v-if="canInvite"
               class="text-link"
@@ -169,8 +165,7 @@ async function invite(c: Comment) {
               @click="invite(c)"
             >
               1:1 대화 신청
-            </button>
-</template
+            </button> </template
           ><button
             v-if="kind === 'emotion'"
             class="text-link"
@@ -179,8 +174,7 @@ async function invite(c: Comment) {
             답글
           </button>
         </div>
-      </article>
-</StatePanel
+      </article> </StatePanel
     ><PaginationBar
       v-if="data"
       :page="page"
@@ -205,8 +199,9 @@ async function invite(c: Comment) {
           maxlength="10000"
           rows="3"
           placeholder="서로의 마음을 존중하며 이야기해 주세요."
-        ></textarea></label
+          @keydown.enter="submitOnEnter"></textarea></label
       ><button
+        type="submit"
         class="btn btn-primary justify-self-end"
         :disabled="busy || !content"
       >

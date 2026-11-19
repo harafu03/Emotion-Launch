@@ -8,6 +8,7 @@ import {
   refreshSession,
 } from "./client";
 import type { AuthResponse } from "./types";
+import { adminApi } from "./admin";
 const session: AuthResponse = {
   accessToken: "old-token",
   tokenType: "Bearer",
@@ -15,6 +16,7 @@ const session: AuthResponse = {
   user: {
     userId: "tester",
     email: "tester@example.com",
+    role: "user" as const,
     phoneNumber: "01012345678",
     createdAt: "",
     updatedAt: "",
@@ -30,7 +32,44 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearSession();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("admin reports request cancellation", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "any").mockImplementation(() => {
+      throw new TypeError("AbortSignal.any is not a function");
+    });
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      throw new TypeError("AbortSignal.timeout is not a function");
+    });
+    vi.stubGlobal("fetch", vi.fn((_url: string, { signal }: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+    ));
+  });
+
+  it("cancels the request when the caller leaves the page", async () => {
+    const controller = new AbortController();
+    const request = adminApi.list("reports", 1, controller.signal);
+    const result = expect(request).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    await result;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("times out without canceling the caller's signal", async () => {
+    const controller = new AbortController();
+    const request = adminApi.list("reports", 1, controller.signal);
+    const result = expect(request).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(15000);
+    await result;
+    expect(controller.signal.aborted).toBe(false);
+  });
 });
 describe("real API client authentication behavior", () => {
   it("adds an in-memory token and encodes request bodies as JSON", async () => {

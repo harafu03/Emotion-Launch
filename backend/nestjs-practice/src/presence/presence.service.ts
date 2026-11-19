@@ -43,10 +43,15 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
     const user = await this.db
       .getRepository(User)
       .createQueryBuilder('u')
-      .addSelect('u.deletedAt')
+      .addSelect(['u.deletedAt', 'u.suspendedAt'])
       .where('u.userId = :id', { id: claims.userId })
       .getOne();
-    if (!user || user.deletedAt || claims.authVersion !== user.authVersion)
+    if (
+      !user ||
+      user.deletedAt ||
+      user.suspendedAt ||
+      claims.authVersion !== user.authVersion
+    )
       throw new UnauthorizedException();
     return user.userId;
   }

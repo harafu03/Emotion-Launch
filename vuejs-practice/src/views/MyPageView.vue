@@ -4,6 +4,7 @@ import { authApi, temperatureApi, subscriptionApi } from "@/api";
 import { useSessionStore } from "@/stores/session";
 import { errorMessage } from "@/api/client";
 import { dateTime, planName, safeImage } from "@/lib/format";
+import MyReportHistory from "@/components/MyReportHistory.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import { useResource } from "@/composables/useResource";
@@ -164,6 +165,7 @@ async function saveAccount() {
     </div>
 </StatePanel
   >
+  <MyReportHistory class="mt-6" />
   <p v-if="notice" class="success-text mt-5" role="status">{{ notice }}</p>
   <p v-if="actionError" class="error-text mt-5" role="alert">
     {{ actionError }}

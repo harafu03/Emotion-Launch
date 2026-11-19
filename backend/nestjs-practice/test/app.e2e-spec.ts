@@ -890,6 +890,41 @@ describe('Complete API against isolated MySQL', () => {
     ).toEqual([valid]);
   });
 
+  it('requires a nickname for public delivery and preserves the displayed name at send time', async () => {
+    const [sender, receiver] = await users(2);
+    const { emit } = transport([sender, receiver]);
+    const settings = (body: object) =>
+      api().patch('/api/users/settings').set(auth(sender)).send(body);
+    await settings({ sender_public: true, nickname: null }).expect(200);
+    const missingNickname = await fire(sender);
+    expect(missingNickname.status).toBe(400);
+    expect(missingNickname.body.message).toContain('닉네임');
+    expect(emit).not.toHaveBeenCalled();
+
+    await settings({ nickname: '푸른별' }).expect(200);
+    const response = await fire(sender);
+    expect(response.status).toBe(201);
+    const sent = response.body;
+    expect(sent.deliveredCount).toBe(1);
+    expect(emit).toHaveBeenCalledWith(
+      receiver,
+      'receiveEmotion',
+      expect.objectContaining({ anonymousName: '푸른별' }),
+      0,
+    );
+    await settings({ sender_public: false, nickname: '바뀐 이름' }).expect(200);
+    await api()
+      .get('/api/emotions/received')
+      .set(auth(receiver))
+      .expect(200)
+      .expect(({ body }) => expect(body.items[0].anonymousName).toBe('푸른별'));
+    await api()
+      .get(`/api/emotions/${sent.emotionId}`)
+      .set(auth(receiver))
+      .expect(200)
+      .expect(({ body }) => expect(body.emotion.anonymousName).toBe('푸른별'));
+  });
+
   it('provides private paginated mailboxes, delivery/read/archive states and non-destructive deletion', async () => {
     const f = await delivered();
     const received = await api()
@@ -897,6 +932,7 @@ describe('Complete API against isolated MySQL', () => {
       .set(auth(f.receiver))
       .expect(200);
     expect(received.body.items).toHaveLength(1);
+    expect(received.body.items[0].anonymousName).toBe('익명 사용자');
     expect(JSON.stringify(received.body)).not.toContain(f.sender);
     expect(JSON.stringify(received.body)).not.toContain('숨겨진 이름');
     await api()
@@ -1413,12 +1449,31 @@ describe('Complete API against isolated MySQL', () => {
       .set(auth(f.sender))
       .send({ content: '대상 댓글' })
       .expect(201);
-    for (const [targetType, targetId, reporter] of [
-      ['user', f.sender, f.receiver],
-      ['comment', String(f.commentId), f.sender],
-      ['board_comment', String(comment.body.id), f.receiver],
-      ['conversation', String(f.conversationId), f.receiver],
-    ]) {
+    const [admin] = await users(1);
+    await db.getRepository(User).update(admin, { role: 'admin' });
+    for (const [targetType, targetId, reporter, expected] of [
+      ['user', f.sender, f.receiver, { userId: f.sender }],
+      [
+        'post',
+        String(post.body.id),
+        f.receiver,
+        { title: '신고 대상', content: '내용' },
+      ],
+      ['emotion', String(f.emotionId), f.receiver, { id: f.emotionId }],
+      ['comment', String(f.commentId), f.sender, { emotionId: f.emotionId }],
+      [
+        'board_comment',
+        String(comment.body.id),
+        f.receiver,
+        { boardId: post.body.id, content: '대상 댓글' },
+      ],
+      [
+        'conversation',
+        String(f.conversationId),
+        f.receiver,
+        { id: f.conversationId, emotionId: f.emotionId },
+      ],
+    ] as const) {
       const response = await api()
         .post('/api/safety/reports')
         .set(auth(reporter))
@@ -1426,6 +1481,34 @@ describe('Complete API against isolated MySQL', () => {
         .expect(201);
       expect(JSON.stringify(response.body)).not.toContain(f.sender);
       expect(response.body).not.toHaveProperty('reportedUserId');
+      const path = `/api/admin/reports/${response.body.id}/target`;
+      await api().get(path).expect(401);
+      await api().get(path).set(auth(reporter)).expect(403);
+      await api()
+        .get(path)
+        .set(auth(admin))
+        .expect(200)
+        .expect('Cache-Control', 'no-store')
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            targetType,
+            targetId,
+            target: expected,
+          });
+          expect(body.target).not.toHaveProperty('email');
+          expect(body.target).not.toHaveProperty('passwordHash');
+        });
+      if (targetType === 'board_comment') {
+        await api()
+          .delete(`/api/boards/${post.body.id}/comments/${comment.body.id}`)
+          .set(auth(f.sender))
+          .expect(200);
+        await api()
+          .get(path)
+          .set(auth(admin))
+          .expect(200)
+          .expect(({ body }) => expect(body.target).toBeNull());
+      }
     }
     await api()
       .post('/api/safety/reports')
@@ -1441,6 +1524,234 @@ describe('Complete API against isolated MySQL', () => {
       .set(auth(f.sender))
       .send({ targetType: 'user', targetId: f.sender, reason: 'self' })
       .expect(400);
+  });
+
+  it('protects the admin dashboard and keeps account data private', async () => {
+    const [admin, member] = await users(2);
+    const accounts = db.getRepository(User);
+    await accounts.update({ userId: admin }, { role: 'admin' });
+    const adminLogin = await api()
+      .post('/api/users/login')
+      .send({ identifier: admin, password: 'secure-password' })
+      .expect(200);
+    expect(adminLogin.body.user.role).toBe('admin');
+    const refreshCookie = String(adminLogin.headers['set-cookie'][0]).split(
+      ';',
+    )[0];
+    await api()
+      .post('/api/users/refresh')
+      .set('Cookie', refreshCookie)
+      .expect(200)
+      .expect(({ body }) => expect(body.user.role).toBe('admin'));
+
+    const base = '/api/admin';
+    const userList = `${base}/dashboard/users`;
+    await api().get(userList).expect(401);
+    for (const path of [
+      userList,
+      `${base}/reports`,
+      `${base}/conversations/1/messages`,
+    ]) {
+      await api().get(path).set(auth(member)).expect(403);
+    }
+    await api()
+      .patch(`${base}/reports/1`)
+      .set(auth(member))
+      .send({ status: 'resolved', resolutionReason: '검토 완료' })
+      .expect(403);
+    await api()
+      .post(`${base}/users/${admin}/revoke-sessions`)
+      .set(auth(member))
+      .expect(403);
+    await api()
+      .get(userList)
+      .set(auth(admin))
+      .expect('Cache-Control', 'no-store')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.items).toContainEqual({
+          userId: admin,
+          nickname: '숨겨진 이름',
+          role: 'admin',
+          createdAt: expect.any(String),
+          deletedAt: null,
+          suspendedAt: null,
+        });
+      });
+    await accounts.update({ userId: member }, { nickname: '달빛_테스트' });
+    for (const search of ['달빛_', member]) {
+      await api()
+        .get(userList)
+        .query({ search, limit: 1 })
+        .set(auth(admin))
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body.total, `search=${search}`).toBe(1);
+          expect(body.items[0].userId).toBe(member);
+        });
+    }
+    await api()
+      .get(userList)
+      .query({ search: '%' })
+      .set(auth(admin))
+      .expect(200)
+      .expect(({ body }) => expect(body.total).toBe(0));
+    for (const collection of [
+      'conversations',
+      'board-comments',
+      'emotion-comments',
+      'history-comments',
+      'boards',
+      'posts',
+      'emotions',
+      'emotion-history',
+    ]) {
+      await api()
+        .get(`${base}/dashboard/${collection}?limit=1`)
+        .set(auth(admin))
+        .expect(200);
+    }
+    await api().get(`${base}/dashboard/invalid`).set(auth(admin)).expect(400);
+    await api().get(`${userList}?limit=101`).set(auth(admin)).expect(400);
+
+    await api()
+      .post(`${base}/users/${admin}/revoke-sessions`)
+      .set(auth(admin))
+      .expect(404);
+    await api()
+      .post(`${base}/users/${member}/revoke-sessions`)
+      .set(auth(admin))
+      .expect(201);
+    await api().get('/api/users/me').set(auth(member)).expect(401);
+
+    const f = await conversationFixture();
+    const path = `/api/conversations/${f.conversationId}`;
+    await api()
+      .patch(path)
+      .set(auth(f.receiver))
+      .send({ action: 'accept' })
+      .expect(200);
+    await api()
+      .post(`${path}/messages`)
+      .set(auth(f.sender))
+      .send({ content: '관리자 조회 메시지', requestId: randomUUID() })
+      .expect(201);
+    await api()
+      .get(`${base}/conversations/${f.conversationId}/messages`)
+      .set(auth(admin))
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.items).toEqual([
+          expect.objectContaining({
+            senderId: f.sender,
+            content: '관리자 조회 메시지',
+          }),
+        ]),
+      );
+
+    const report = await api()
+      .post('/api/safety/reports')
+      .set(auth(f.receiver))
+      .send({
+        targetType: 'conversation',
+        targetId: String(f.conversationId),
+        reason: 'harassment',
+      })
+      .expect(201);
+    await api()
+      .get(`${base}/reports`)
+      .set(auth(admin))
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.items).toContainEqual(
+          expect.objectContaining({ id: report.body.id, status: 'pending' }),
+        ),
+      );
+    const credentials = { identifier: f.sender, password: 'secure-password' };
+    const activeLogin = await api()
+      .post('/api/users/login')
+      .send(credentials)
+      .expect(200);
+    const activeCookie = String(activeLogin.headers['set-cookie'][0]).split(
+      ';',
+    )[0];
+    const activeAuth = {
+      Authorization: `Bearer ${activeLogin.body.accessToken}`,
+    };
+    const reviewPath = `${base}/reports/${report.body.id}`;
+    await api()
+      .patch(reviewPath)
+      .set(auth(admin))
+      .send({ status: 'rejected', resolutionReason: '보류된 판단' })
+      .expect(200)
+      .expect(({ body }) => expect(body.accountSuspended).toBe(false));
+    await api().get('/api/users/me').set(activeAuth).expect(200);
+
+    await api()
+      .patch(reviewPath)
+      .set(auth(admin))
+      .send({ status: 'resolved', resolutionReason: '검토 완료' })
+      .expect(200)
+      .expect(({ body }) => expect(body.accountSuspended).toBe(true));
+    await api()
+      .patch(reviewPath)
+      .set(auth(admin))
+      .send({ status: 'resolved', resolutionReason: '검토 완료' })
+      .expect(200)
+      .expect(({ body }) => expect(body.accountSuspended).toBe(false));
+    await api().get('/api/users/me').set(activeAuth).expect(401);
+    await api()
+      .post('/api/users/refresh')
+      .set('Cookie', activeCookie)
+      .expect(401);
+    await api()
+      .post('/api/users/login')
+      .send(credentials)
+      .expect(401)
+      .expect(({ body }) => expect(body.message).toContain('비활성화'));
+    await api().get('/api/users/me').set(auth(f.receiver)).expect(200);
+    await api()
+      .get(userList)
+      .query({ search: f.sender })
+      .set(auth(admin))
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.items).toContainEqual(
+          expect.objectContaining({
+            userId: f.sender,
+            deletedAt: null,
+            suspendedAt: expect.any(String),
+          }),
+        ),
+      );
+
+    const reactivatePath = `${base}/users/${f.sender}/reactivate`;
+    await api().patch(reactivatePath).expect(401);
+    await api().patch(reactivatePath).set(auth(f.receiver)).expect(403);
+    await api().patch(reactivatePath).set(auth(admin)).expect(200);
+    await api()
+      .patch(reviewPath)
+      .set(auth(admin))
+      .send({ status: 'resolved', resolutionReason: '검토 완료' })
+      .expect(200)
+      .expect(({ body }) => expect(body.accountSuspended).toBe(false));
+    await api().get('/api/users/me').set(activeAuth).expect(401);
+    await api()
+      .post('/api/users/refresh')
+      .set('Cookie', activeCookie)
+      .expect(401);
+    const restoredLogin = await api()
+      .post('/api/users/login')
+      .send(credentials)
+      .expect(200);
+    await api()
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${restoredLogin.body.accessToken}`)
+      .expect(200);
+    await api().patch(reactivatePath).set(auth(admin)).expect(404);
+
+    await accounts.update({ userId: admin }, { role: 'user' });
+    await api().get(userList).set(auth(admin)).expect(403);
   });
 
   it('serializes concurrent conversation responses and preserves messages when a mailbox entry is deleted', async () => {

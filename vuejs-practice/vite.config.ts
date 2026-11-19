@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
   const target =
     process.env.API_PROXY_TARGET ||
     env.API_PROXY_TARGET ||
-    "https://crispy-space-meme-v5jqjq9r645cw5pq-3000.app.github.dev";
+    "http://127.0.0.1:3000";
   return {
     plugins: [vue(), tailwindcss()],
     resolve: {

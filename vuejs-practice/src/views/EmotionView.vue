@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { submitOnEnter } from "@/lib/forms";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useDispatchStore } from "@/stores/dispatch";
 import { useSessionStore } from "@/stores/session";
@@ -10,6 +11,24 @@ import StatePanel from "@/components/StatePanel.vue";
 const dispatch = useDispatchStore();
 const session = useSessionStore();
 const realtime = useRealtimeStore();
+const publicNickname = computed(() =>
+  session.settings?.sender_public ? session.settings.nickname?.trim() : "",
+);
+const needsNickname = computed(
+  () =>
+    session.settings?.sender_public &&
+    !publicNickname.value &&
+    !dispatch.pending,
+);
+const senderLabel = computed(() => {
+  if (!session.settings?.sender_public)
+    return "익명 발송 · 당신의 아이디는 전달되지 않아요.";
+  if (needsNickname.value)
+    return "닉네임을 공개하려면 설정에서 닉네임을 먼저 저장해 주세요.";
+  return publicNickname.value
+    ? `닉네임 공개 · ${publicNickname.value} 님으로 전달돼요.`
+    : "닉네임 공개";
+});
 const title = ref(dispatch.pending?.title.replace(/^\[[^\]]+\]\s*/, "") ?? "");
 const content = ref(dispatch.pending?.content ?? "");
 const count = ref(dispatch.pending?.recipientCount ?? 1);
@@ -48,6 +67,7 @@ async function load() {
 }
 onMounted(load);
 async function send() {
+  if (needsNickname.value) return;
   await dispatch.send(
     `[${mood.value}] ${title.value}`,
     content.value,
@@ -89,7 +109,8 @@ async function send() {
                 v-model.trim="title"
                 required
                 :maxlength="50 - mood.length - 3"
-                placeholder="지금 떠오르는 마음 한 줄" /></label
+                placeholder="지금 떠오르는 마음 한 줄"
+                @keydown.enter="submitOnEnter" /></label
             ><label class="field"
               >나누고 싶은 이야기<textarea
                 v-model.trim="content"
@@ -97,7 +118,7 @@ async function send() {
                 maxlength="10000"
                 rows="8"
                 placeholder="잘 정리되지 않은 마음도 괜찮아요. 천천히 적어보세요."
-              ></textarea
+                @keydown.enter="submitOnEnter"></textarea
               ><span class="field-hint text-right"
                 >{{ content.length }} / 10,000</span
               ></label
@@ -117,11 +138,7 @@ async function send() {
             /></label>
           </fieldset>
           <p class="muted">
-            {{
-              session.settings?.sender_public
-                ? "닉네임 공개 · 현재 닉네임이 함께 전달돼요."
-                : "익명 발송 · 당신의 아이디는 전달되지 않아요."
-            }}
+            {{ senderLabel }}
             <RouterLink class="text-link" to="/settings">변경</RouterLink>
           </p>
           <p v-if="dispatch.error" class="error-text" role="alert">
@@ -132,9 +149,11 @@ async function send() {
             {{ remaining % 60 }}초, 잠시 쉬어가요.
           </p>
           <button
+            type="submit"
             class="btn btn-primary"
             :disabled="
               dispatch.busy ||
+              needsNickname ||
               (!dispatch.pending && remaining > 0) ||
               !title ||
               !content

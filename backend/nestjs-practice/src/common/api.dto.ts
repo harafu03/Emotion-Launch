@@ -16,6 +16,13 @@ export class PageDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(100000) page = 1;
   @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 20;
 }
+export class AdminPageDto extends PageDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  search?: string;
+}
 export class TextDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()

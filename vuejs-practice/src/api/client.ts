@@ -74,19 +74,27 @@ async function fetchSafe(
   path: string,
   options: RequestInit,
 ): Promise<Response> {
+  const controller = new AbortController();
+  const callerSignal = options.signal;
+  const cancel = () => controller.abort();
+  if (callerSignal?.aborted) cancel();
+  else callerSignal?.addEventListener("abort", cancel, { once: true });
+  const timeout = setTimeout(cancel, 15000);
   try {
     return await fetch(`/api${path}`, {
       credentials: "same-origin",
       ...options,
-      signal: options.signal ?? AbortSignal.timeout(15000),
+      signal: controller.signal,
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError")
-      throw error;
+    if (callerSignal?.aborted) throw error;
     throw new ApiError(
       0,
       "서버에 연결하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.",
     );
+  } finally {
+    clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", cancel);
   }
 }
 export async function refreshSession(): Promise<AuthResponse> {

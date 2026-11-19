@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { safetyAccounts } from "../fixtures";
+import { adminAccount, reportedPostTitle, safetyAccounts, suspendedAccount } from "../fixtures";
 const password = "secure-password";
 let serial = 0;
 async function capture(page: Page, path: string) {
@@ -32,13 +32,11 @@ async function login(
   byId = false,
 ) {
   await page.goto("/login");
-  await page.getByLabel("아이디 또는 이메일", { exact: true }).waitFor({ state: "visible" });
-  if (byId) await capture(page, "artifacts/login-id-or-email.png");
-  await page
-    .getByLabel("아이디 또는 이메일", { exact: true })
-    .fill(byId ? user.userId : user.email);
-  await page.getByLabel("비밀번호", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  if (byId) {
+    await page.getByLabel("아이디 또는 이메일", { exact: true }).waitFor({ state: "visible" });
+    await capture(page, "artifacts/login-id-or-email.png");
+  }
+  await submitLogin(page, byId ? user.userId : user.email);
   await expect(page).toHaveURL("/");
   await expect(
     page.getByRole("heading", { name: /오늘은 어떤 하루/ }),
@@ -46,6 +44,12 @@ async function login(
   await expect(
     page.getByRole("status").filter({ hasText: /명과 함께/ }),
   ).toBeVisible();
+}
+
+async function submitLogin(page: Page, identifier: string) {
+  await page.getByLabel("아이디 또는 이메일", { exact: true }).fill(identifier);
+  await page.getByLabel("비밀번호", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
 }
 
 test("회원가입, 로그인, 새로고침 인증 복구와 보호 경로", async ({ page }) => {
@@ -127,24 +131,39 @@ test("실제 Socket 수신, 보관함, 토론, 대화 신청과 실시간 채팅
   try {
     await login(sender, await register(sender));
     await login(receiver, await register(receiver));
-    await sender.goto("/emotion");
+    await sender.getByRole("link", { name: "수신 설정" }).click();
+    await sender.getByLabel("닉네임", { exact: true }).fill("푸른별");
+    await sender
+      .getByRole("checkbox", { name: "감정을 보낼 때 닉네임 공개" })
+      .check();
+    await sender.getByRole("button", { name: "저장" }).click();
+    await expect(
+      sender.getByRole("status").filter({ hasText: "설정을 저장했어요." }),
+    ).toBeVisible();
+    await sender.getByRole("link", { name: /^마음 보내기/ }).click();
+    await expect(
+      sender.getByText("닉네임 공개 · 푸른별 님으로 전달돼요."),
+    ).toBeVisible();
     await sender.getByLabel("편지 제목").fill("오늘의 진짜 마음");
     await sender
       .getByLabel("나누고 싶은 이야기")
       .fill("함께 이야기하고 싶어요.");
-    await sender.getByRole("button", { name: "마음 발사하기" }).click();
+    await sender.getByLabel("나누고 싶은 이야기").press("Enter");
     await expect(
       sender.getByRole("heading", { name: "마음이 닿았어요", exact: true }),
     ).toBeVisible();
     await expect(receiver.getByRole("dialog")).toContainText(
       "오늘의 진짜 마음",
     );
+    await expect(receiver.getByRole("dialog")).toContainText(
+      "푸른별 님이 보내온 마음",
+    );
     await capture(receiver, "artifacts/emotion-popup-desktop.png");
     await receiver.getByRole("button", { name: "마음 열어보기" }).click();
     await receiver
       .getByLabel("다정한 한마디")
       .fill("제가 이야기 들어드릴게요.");
-    await receiver.getByRole("button", { name: "댓글 남기기" }).click();
+    await receiver.getByLabel("다정한 한마디").press("Enter");
     await expect(
       receiver.getByText("제가 이야기 들어드릴게요.", { exact: true }),
     ).toBeVisible();
@@ -168,9 +187,13 @@ test("실제 Socket 수신, 보관함, 토론, 대화 신청과 실시간 채팅
     await sender
       .getByLabel("메시지", { exact: true })
       .fill("실시간으로 반가워요!");
-    await sender
-      .getByRole("button", { name: "메시지 보내기", exact: true })
-      .click();
+    const message = sender.getByLabel("메시지", { exact: true });
+    await message.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(message).toHaveValue("실시간으로 반가워요!");
+    await message.press("Shift+Enter");
+    await message.press("s");
+    await expect(message).toHaveValue("실시간으로 반가워요!\ns");
+    await message.press("Enter");
     await expect(receiver.getByRole("log")).toContainText(
       "실시간으로 반가워요!",
     );
@@ -203,6 +226,7 @@ test("실제 Socket 수신, 보관함, 토론, 대화 신청과 실시간 채팅
     await expect(
       receiver.getByRole("heading", { name: "[기쁨] 오늘의 진짜 마음" }),
     ).toBeVisible();
+    await expect(receiver.getByText(/푸른별 ·/)).toBeVisible();
     await sender.goto("/emotion-list?direction=sent");
     await expect(
       sender.getByRole("heading", { name: "[기쁨] 오늘의 진짜 마음" }),
@@ -220,9 +244,15 @@ test("모바일 설정, 비공개 감정 온도 저장과 주요 화면 탐색",
   await login(page, await register(page));
   await capture(page, "artifacts/home-mobile.png");
   await page.goto("/settings");
+  await page.setViewportSize({ width: 320, height: 844 });
+  const blockButton = page.getByRole("button", { name: "차단", exact: true });
+  await expect(blockButton).toHaveCSS("white-space", "nowrap");
+  await blockButton.scrollIntoViewIfNeeded();
+  await expect(blockButton).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel("닉네임", { exact: true }).fill("따뜻한 여행자");
   await page.getByLabel("감정을 보낼 때 닉네임 공개", { exact: true }).check();
-  await page.getByRole("button", { name: "설정 저장", exact: true }).click();
+  await page.getByRole("button", { name: "저장", exact: true }).click();
   await expect(
     page.getByRole("status").filter({ hasText: "설정을 저장했어요." }),
   ).toBeVisible();
@@ -315,9 +345,73 @@ test("신고 접수, 공개 작성자 차단·해제와 빈 목록·오류 상�
   await expect(
     page.getByText("차단한 사용자가 없어요.", { exact: true }),
   ).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "내 계정" })
+    .getByRole("link", { name: "나의 공간", exact: true })
+    .click();
+  const history = page.getByRole("region", { name: "내 신고 처리 현황" });
+  await expect(page).toHaveURL("/me");
+  await expect(history.getByText("접수", { exact: true })).toBeVisible();
+  await expect(history.getByText("검토 중", { exact: true })).toBeVisible();
+  await expect(history.getByRole("heading", { name: "관리자 답변" })).toBeVisible();
+  await expect(history.getByText("신고 내용을 확인하고 있습니다.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "계정 정보" })).toBeVisible();
+  await capture(page, "artifacts/my-report-history-desktop.png");
   await page.goto("/emotions/9999999");
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "다시 시도", exact: true }),
   ).toBeVisible();
+});
+
+test("관리자 메뉴, 보호 경로와 대시보드 항목", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("harafu:loggedOut", "1"));
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  await submitLogin(page, safetyAccounts[0]!.email);
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("link", { name: "관리자 대시보드" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(page).toHaveURL("/login");
+  await submitLogin(page, adminAccount.email);
+  await page.getByRole("link", { name: "관리자 대시보드" }).click();
+  await expect(page).toHaveURL("/admin");
+  await expect(page.getByRole("heading", { name: "관리자 대시보드" })).toBeVisible();
+  const reportRow = page.getByRole("row").filter({ hasText: "테스트 신고 대상 연결" });
+  await expect(reportRow.getByRole("cell", { name: "광고 · 반복 게시물" })).toBeVisible();
+  const registeredAt = reportRow.getByRole("cell", { name: /^\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}$/ });
+  await expect(registeredAt).toHaveCSS("white-space", "nowrap");
+  await capture(page, "artifacts/admin-reports-desktop.png");
+  await reportRow.getByRole("link", { name: /신고 대상 보기/ }).click();
+  await expect(page).toHaveURL(/\/admin\/reports\/\d+\/target$/);
+  await expect(page.getByRole("heading", { name: reportedPostTitle })).toBeVisible();
+  await expect(page.getByText("광고 · 반복 게시물", { exact: true })).toBeVisible();
+  await capture(page, "artifacts/admin-report-target-desktop.png");
+  await page.getByRole("link", { name: "게시판 원문 보기" }).click();
+  await expect(page).toHaveURL(/\/posts\/\d+$/);
+  await expect(page.getByRole("heading", { name: reportedPostTitle })).toBeVisible();
+  await page.getByRole("link", { name: "관리자 대시보드" }).click();
+  await page.getByRole("button", { name: "사용자 관리" }).click();
+  await expect(page.getByRole("cell", { name: adminAccount.userId })).toBeVisible();
+  const search = page.getByRole("search");
+  await search.getByRole("searchbox").fill(adminAccount.userId);
+  await search.getByRole("button", { name: "검색", exact: true }).click();
+  await expect(page.getByText("총 1건", { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "활성", exact: true })).toBeVisible();
+  await search.getByRole("button", { name: "초기화" }).click();
+  await expect(page.getByRole("cell", { name: safetyAccounts[0]!.userId })).toBeVisible();
+  const suspendedRow = page.getByRole("row").filter({ hasText: suspendedAccount.userId });
+  const accountState = suspendedRow.getByRole("combobox", { name: /계정 상태 변경/ });
+  await expect(accountState).toHaveValue("suspended");
+  await capture(page, "artifacts/admin-dashboard-desktop.png");
+  await accountState.selectOption("active");
+  await expect(suspendedRow.getByRole("cell", { name: "활성", exact: true })).toBeVisible();
+  await expect(accountState).toHaveCount(0);
+  await page.getByRole("button", { name: "댓글", exact: true }).click();
+  await page.getByRole("button", { name: "감정 댓글", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "감정 댓글" })).toBeVisible();
+  await page.getByRole("button", { name: "글", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "게시판 글" })).toBeVisible();
 });

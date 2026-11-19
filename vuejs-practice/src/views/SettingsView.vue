@@ -2,11 +2,12 @@
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { authApi, settingsApi, safetyApi } from "@/api";
-import type { Block, Page, Report, Settings } from "@/api/types";
+import type { Block, Page, Settings } from "@/api/types";
 import { errorMessage } from "@/api/client";
 import { useSessionStore } from "@/stores/session";
 import { useUiStore } from "@/stores/ui";
-import { dateTime, safeImage, reportReason } from "@/lib/format";
+import { safeImage } from "@/lib/format";
+import MyReportHistory from "@/components/MyReportHistory.vue";
 import PaginationBar from "@/components/PaginationBar.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
@@ -22,15 +23,10 @@ const notice = ref("");
 const password = ref("");
 const blockedId = ref("");
 const blockPage = ref(1);
-const reportPage = ref(1);
 const blocks = useResource<Page<Block>>();
-const reports = useResource<Page<Report>>();
 const { data, loading, error, load } = useResource<Settings>();
 function loadBlocks() {
   return blocks.load(() => safetyApi.blocks(blockPage.value));
-}
-function loadReports() {
-  return reports.load(() => safetyApi.reports(reportPage.value));
 }
 async function refresh() {
   await load(settingsApi.get);
@@ -39,7 +35,6 @@ async function refresh() {
 onMounted(() => {
   void refresh();
   void loadBlocks();
-  void loadReports();
 });
 async function perform(work: () => Promise<unknown>, text: string) {
   if (busy.value) return;
@@ -112,12 +107,6 @@ async function remove() {
     await router.replace("/login");
   }, "계정에서 탈퇴했어요.");
 }
-const reportStatus: Record<string, string> = {
-  pending: "접수",
-  reviewing: "검토 중",
-  resolved: "처리 완료",
-  rejected: "반려",
-};
 const toggles: {
   key: keyof Pick<
     Settings,
@@ -140,7 +129,7 @@ const toggles: {
   {
     key: "sender_public",
     title: "감정을 보낼 때 닉네임 공개",
-    hint: "끄면 익명 사용자로 전달돼요.",
+    hint: "켜면 저장한 닉네임이 전달돼요. 끄면 익명 사용자로 전달돼요.",
   },
   {
     key: "receive_enabled",
@@ -179,11 +168,15 @@ const toggles: {
     {{ actionError }}
   </p>
   <p v-if="notice" class="success-text mb-5" role="status">{{ notice }}</p>
-  <StatePanel :loading="loading" :error="error" @retry="refresh"
-    >
-<form v-if="form" class="card" @submit.prevent="save">
+  <StatePanel :loading="loading" :error="error" @retry="refresh">
+    <form v-if="form" class="card" @submit.prevent="save">
       <fieldset :disabled="busy">
-        <h2 class="card-title">프로필과 감정 수신</h2>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="card-title">프로필과 감정 수신</h2>
+          <button type="submit" class="btn btn-primary" :disabled="busy">
+            {{ busy ? "저장 중…" : "저장" }}
+          </button>
+        </div>
         <div class="dashboard-grid mt-5">
           <label class="field"
             >닉네임<input
@@ -228,25 +221,26 @@ const toggles: {
             <option value="low">적음 · 30분에 최대 1개</option>
             <option value="normal">보통 · 30분에 최대 3개</option>
             <option value="high">많음 · 30분에 최대 5개</option>
-          </select></label
-        ><button class="btn btn-primary mt-6" :disabled="busy">
-          {{ busy ? "저장 중…" : "설정 저장" }}
-        </button>
+          </select>
+        </label>
       </fieldset>
     </form>
-</StatePanel
-  >
+  </StatePanel>
   <div class="dashboard-grid mt-6">
     <section class="card">
       <h2 class="card-title">차단한 사용자</h2>
-      <form class="flex gap-2 mt-5" @submit.prevent="block">
+      <form class="flex items-center gap-2 mt-5" @submit.prevent="block">
         <input
           v-model.trim="blockedId"
+          class="min-w-0 flex-1"
           aria-label="차단할 사용자 아이디"
           placeholder="공개된 사용자 아이디"
           required
           maxlength="64"
-        /><button class="btn btn-secondary" :disabled="busy">차단</button>
+        />
+        <button class="btn btn-secondary shrink-0 whitespace-nowrap" :disabled="busy">
+          차단
+        </button>
       </form>
       <p class="field-hint mt-3">
         익명 게시물의 작성자는 신고 기능을 이용해 주세요.
@@ -257,23 +251,23 @@ const toggles: {
         :empty="blocks.data.value?.items.length === 0"
         title="차단한 사용자가 없어요."
         @retry="loadBlocks"
-        >
-<div
+      >
+        <div
           v-for="item in blocks.data.value?.items"
           :key="item.id"
           class="story-row flex justify-between items-center gap-3"
         >
-          <span class="muted">{{ item.blockedUserId }}</span
-          ><button
-            class="text-link"
+          <span class="muted min-w-0 break-all">{{ item.blockedUserId }}</span>
+          <button
+            class="text-link shrink-0 whitespace-nowrap"
             :disabled="busy"
             @click="unblock(item.blockedUserId)"
           >
             차단 해제
           </button>
         </div>
-</StatePanel
-      ><PaginationBar
+      </StatePanel>
+      <PaginationBar
         v-if="blocks.data.value"
         :page="blockPage"
         :total-pages="blocks.data.value.totalPages"
@@ -283,41 +277,7 @@ const toggles: {
         "
       />
     </section>
-    <section class="card">
-      <h2 class="card-title">내 신고 처리 현황</h2>
-      <StatePanel
-        :loading="reports.loading.value"
-        :error="reports.error.value"
-        :empty="reports.data.value?.items.length === 0"
-        title="접수한 신고가 없어요."
-        @retry="loadReports"
-        >
-<article
-          v-for="item in reports.data.value?.items"
-          :key="item.id"
-          class="story-row"
-        >
-          <span class="tag">{{
-            reportStatus[item.status] ?? item.status
-          }}</span>
-          <p class="muted mt-3">
-            {{ reportReason(item.reason) }} · {{ dateTime(item.createdAt) }}
-          </p>
-          <p v-if="item.resolutionReason" class="body-text mt-2">
-            {{ item.resolutionReason }}
-          </p>
-        </article>
-</StatePanel
-      ><PaginationBar
-        v-if="reports.data.value"
-        :page="reportPage"
-        :total-pages="reports.data.value.totalPages"
-        @change="
-          reportPage = $event;
-          loadReports();
-        "
-      />
-    </section>
+    <MyReportHistory />
   </div>
   <section class="card mt-6">
     <h2 class="card-title">계정 탈퇴</h2>
@@ -329,7 +289,16 @@ const toggles: {
         required
         autocomplete="current-password"
         aria-label="탈퇴 확인 비밀번호"
-      /><button class="btn btn-danger" :disabled="busy">탈퇴</button>
+      />
+      <div>
+        <button
+          style="min-width: max-content"
+          class="btn btn-danger"
+          :disabled="busy"
+        >
+          탈퇴
+        </button>
+      </div>
     </form>
   </section>
 </template>

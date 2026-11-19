@@ -3,7 +3,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { safetyAccounts } from "./fixtures";
+import { adminAccount, reportedPostTitle, safetyAccounts, suspendedAccount } from "./fixtures";
 import setupMysql from "../../backend/nestjs-practice/test/mysql.global-setup";
 
 // Reuse the API suite's isolated MySQL lifecycle. Never load production .env data.
@@ -43,8 +43,28 @@ export default async function setup() {
       const { NestFactory } = await import('@nestjs/core');
       const { AppModule } = await import('./dist/app.module.js');
       const { UsersService } = await import('./dist/users/users.service.js');
+      const { User } = await import('./dist/users/entities/user.entity.js');
+      const { DataSource } = await import('typeorm');
+      const { BoardsService } = await import('./dist/boards/boards.service.js');
+      const { SafetyService } = await import('./dist/safety/safety.service.js');
       const app = await NestFactory.createApplicationContext(AppModule, { logger: false });
-      try { for (const user of ${JSON.stringify(safetyAccounts)}) await app.get(UsersService).register(user); }
+      try {
+        for (const user of ${JSON.stringify([...safetyAccounts, adminAccount, suspendedAccount])}) await app.get(UsersService).register(user);
+        const accounts = app.get(DataSource).getRepository(User);
+        await accounts.update({ userId: ${JSON.stringify(adminAccount.userId)} }, { role: 'admin' });
+        await accounts.update({ userId: ${JSON.stringify(suspendedAccount.userId)} }, { suspendedAt: new Date(), authVersion: 1 });
+        const post = await app.get(BoardsService).create(
+          { title: ${JSON.stringify(reportedPostTitle)}, content: '신고로 연결된 게시판 글입니다.', type: 'general' },
+          ${JSON.stringify(safetyAccounts[0]!.userId)}
+        );
+        const safety = app.get(SafetyService);
+        const report = await safety.report(${JSON.stringify(safetyAccounts[1]!.userId)}, {
+          targetType: 'post', targetId: String(post.id), reason: 'spam', description: '테스트 신고 대상 연결'
+        });
+        await safety.review(report.id, ${JSON.stringify(adminAccount.userId)}, {
+          status: 'reviewing', resolutionReason: '신고 내용을 확인하고 있습니다.'
+        });
+      }
       finally { await app.close(); }
     `,
       ],

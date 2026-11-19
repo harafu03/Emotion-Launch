@@ -79,6 +79,11 @@ export class EmotionFireService implements OnModuleInit, OnModuleDestroy {
             );
           return existing;
         }
+        const nickname = sender.nickname?.trim();
+        if (sender.senderPublic && !nickname)
+          throw new BadRequestException(
+            '닉네임을 공개하려면 설정에서 닉네임을 먼저 저장해 주세요.',
+          );
         if (
           await repo.exists({
             where: { senderId: userId, status: 'processing' },
@@ -152,9 +157,7 @@ export class EmotionFireService implements OnModuleInit, OnModuleDestroy {
           authorId: userId,
           title: dto.title,
           content: dto.content,
-          anonymousName: sender.senderPublic
-            ? sender.nickname?.trim() || '익명 사용자'
-            : '익명 사용자',
+          anonymousName: (sender.senderPublic && nickname) || '익명 사용자',
           senderPublicAtSend: sender.senderPublic,
         });
         const batch = await repo.save(

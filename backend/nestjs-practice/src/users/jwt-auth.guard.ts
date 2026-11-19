@@ -35,16 +35,19 @@ export class JwtAuthGuard implements CanActivate {
     const claims = this.jwtTokenService.verify(match[1]);
     const user = await this.userRepository
       .createQueryBuilder('user')
-      .addSelect('user.deletedAt')
+      .addSelect(['user.deletedAt', 'user.suspendedAt'])
       .where('user.userId = :userId', { userId: claims.userId })
       .getOne();
 
     if (
       !user ||
       user.deletedAt ||
+      user.suspendedAt ||
       user.authVersion !== claims.authVersion
     ) {
-      throw new UnauthorizedException('인증 정보가 만료되었거나 취소되었습니다.');
+      throw new UnauthorizedException(
+        '인증 정보가 만료되었거나 취소되었습니다.',
+      );
     }
 
     request.user = claims;

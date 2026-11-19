@@ -28,7 +28,7 @@ export interface AuthResult {
   refreshToken: string;
   tokenType: 'Bearer';
   expiresIn: number;
-  user: PublicUser;
+  user: PublicUser & Pick<User, 'role'>;
 }
 
 export interface UserSettings {
@@ -111,8 +111,12 @@ export class UsersService {
     const byEmail = identifier.includes('@');
     const user = await this.userRepository
       .createQueryBuilder('user')
-      .addSelect('user.passwordHash')
-      .addSelect('user.deletedAt')
+      .addSelect([
+        'user.passwordHash',
+        'user.deletedAt',
+        'user.suspendedAt',
+        'user.role',
+      ])
       .where(
         byEmail ? 'user.email = :identifier' : 'user.userId = :identifier',
         { identifier: byEmail ? normalizeEmail(identifier) : identifier },
@@ -129,13 +133,21 @@ export class UsersService {
       );
     }
 
+    if (user.suspendedAt)
+      throw new UnauthorizedException('신고 처리로 비활성화된 계정입니다.');
+
     return this.issueSession(user);
   }
 
   async refresh(refreshToken: string): Promise<AuthResult> {
     const claims = this.jwtTokenService.verifyRefresh(refreshToken);
     const user = await this.loadUserForSession(claims.userId);
-    if (!user || user.deletedAt || user.authVersion !== claims.authVersion) {
+    if (
+      !user ||
+      user.deletedAt ||
+      user.suspendedAt ||
+      user.authVersion !== claims.authVersion
+    ) {
       throw new UnauthorizedException(
         'Refresh Token이 유효하지 않습니다. 다시 로그인해 주세요.',
       );
@@ -161,6 +173,7 @@ export class UsersService {
         authVersion: claims.authVersion,
         refreshTokenHash: suppliedHash,
         deletedAt: IsNull(),
+        suspendedAt: IsNull(),
       },
       {
         refreshTokenHash: hashRefreshToken(next.refreshToken),
@@ -180,7 +193,7 @@ export class UsersService {
       refreshToken: next.refreshToken,
       tokenType: 'Bearer',
       expiresIn: this.jwtTokenService.expiresIn,
-      user: toPublicUser(user),
+      user: { ...toPublicUser(user), role: user.role },
     };
   }
 
@@ -390,6 +403,7 @@ export class UsersService {
     return this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.deletedAt')
+      .addSelect(['user.role', 'user.suspendedAt'])
       .addSelect('user.refreshTokenHash')
       .addSelect('user.refreshTokenExpiresAt')
       .where('user.userId = :userId', { userId })
@@ -419,6 +433,7 @@ export class UsersService {
         userId: user.userId,
         authVersion: user.authVersion,
         deletedAt: IsNull(),
+        suspendedAt: IsNull(),
       },
       {
         refreshTokenHash: hashRefreshToken(tokens.refreshToken),
@@ -435,7 +450,7 @@ export class UsersService {
       refreshToken: tokens.refreshToken,
       tokenType: 'Bearer',
       expiresIn: this.jwtTokenService.expiresIn,
-      user: toPublicUser(user),
+      user: { ...toPublicUser(user), role: user.role },
     };
   }
 

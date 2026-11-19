@@ -10,7 +10,8 @@ it('migrates legacy signed/camelCase emotions while preserving users, histories 
   )
     throw new Error('Legacy migration fixtures require isolated test MySQL.');
   const options = migrationSource.options;
-  if (options.type !== 'mysql') throw new Error('MySQL migration options required.');
+  if (options.type !== 'mysql')
+    throw new Error('MySQL migration options required.');
   const master = new DataSource(options);
   const database = `harafu_test_${randomBytes(8).toString('hex')}`;
   let db: DataSource | undefined;
@@ -48,7 +49,7 @@ it('migrates legacy signed/camelCase emotions while preserving users, histories 
     await db.query(
       `INSERT INTO emotion_comments (id,authorId,content,historyId) VALUES (2,'old_receiver','기존 댓글',1)`,
     );
-    expect(await db.runMigrations()).toHaveLength(5);
+    expect(await db.runMigrations()).toHaveLength(6);
     expect(await db.query('SELECT id,content FROM legacy_emotions')).toEqual([
       { id: 7, content: '보존할 원문' },
     ]);
@@ -67,9 +68,9 @@ it('migrates legacy signed/camelCase emotions while preserving users, histories 
     ).toEqual([{ emotion_id: 1, content: '기존 댓글' }]);
     expect(
       await db.query(
-        "SELECT password_hash FROM users WHERE userId='old_sender'",
+        "SELECT password_hash,suspended_at FROM users WHERE userId='old_sender'",
       ),
-    ).toEqual([{ password_hash: 'original-hash-sender' }]);
+    ).toEqual([{ password_hash: 'original-hash-sender', suspended_at: null }]);
     expect(await db.runMigrations()).toEqual([]);
   } finally {
     if (db?.isInitialized) await db.destroy();

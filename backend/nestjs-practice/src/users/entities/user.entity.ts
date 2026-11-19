@@ -63,6 +63,14 @@ export class User {
   })
   deletedAt: Date | null;
 
+  @Column({
+    name: 'suspended_at',
+    type: 'datetime',
+    nullable: true,
+    select: false,
+  })
+  suspendedAt: Date | null;
+
   @Column({ type: 'varchar', length: 64, nullable: true })
   nickname: string | null;
 

@@ -79,6 +79,18 @@ const router = createRouter({
       meta: { requiresAuth: true, title: "나의 공간" },
     },
     {
+      path: "/admin",
+      name: "admin",
+      component: () => import("@/views/AdminDashboardView.vue"),
+      meta: { requiresAuth: true, requiresAdmin: true, title: "관리자 대시보드" },
+    },
+    {
+      path: "/admin/reports/:id(\\d+)/target",
+      name: "admin-report-target",
+      component: () => import("@/views/AdminReportTargetView.vue"),
+      meta: { requiresAuth: true, requiresAdmin: true, title: "신고 대상" },
+    },
+    {
       path: "/settings",
       name: "settings",
       component: () => import("@/views/SettingsView.vue"),
@@ -108,6 +120,7 @@ router.beforeEach(async (to) => {
   await session.bootstrap();
   if (to.meta.requiresAuth && !session.authenticated)
     return { name: "login", query: { redirect: to.fullPath } };
+  if (to.meta.requiresAdmin && !session.isAdmin) return { name: "home" };
   if (to.meta.guestOnly && session.authenticated) return { name: "home" };
 });
 router.afterEach((to) => {

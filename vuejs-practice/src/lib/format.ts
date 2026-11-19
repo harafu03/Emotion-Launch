@@ -1,3 +1,5 @@
+import type { ReportTarget } from "@/api/types";
+
 export function dateTime(value?: string | null) {
   if (!value) return "—";
   const date = new Date(value);
@@ -10,6 +12,18 @@ export function dateTime(value?: string | null) {
         minute: "2-digit",
       }).format(date);
 }
+export function compactDateTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const pad = (number: number) => String(number).padStart(2, "0");
+  const day = [date.getFullYear() % 100, date.getMonth() + 1, date.getDate()]
+    .map(pad)
+    .join(".");
+  const time = [date.getHours(), date.getMinutes()].map(pad).join(":");
+  return `${day} ${time}`;
+}
+
 export function relativeDate(value: string) {
   const days = Math.max(
     0,
@@ -60,6 +74,15 @@ export function safeRedirect(path: unknown) {
     ? path
     : "/";
 }
+
+export const reportTargetLabels: Record<ReportTarget, string> = {
+  user: "사용자",
+  post: "게시글",
+  emotion: "감정 글",
+  comment: "감정 댓글",
+  board_comment: "게시판 댓글",
+  conversation: "1:1 대화",
+};
 
 export function reportReason(reason: string) {
   const labels: Record<string, string> = {
