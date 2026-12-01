@@ -362,16 +362,26 @@ async function revokeSessions(userId: string) {
   }
 }
 
-async function reactivateUser(userId: string, event: Event) {
+async function changeAccountStatus(row: AdminRow, event: Event) {
   const select = event.target as HTMLSelectElement;
-  if (select.value !== "active" || saving.value) return;
-  select.value = "suspended";
+  const activate = select.value === "active";
+  select.value = row.suspendedAt ? "suspended" : "active";
+  if (saving.value || activate === !row.suspendedAt) return;
   saving.value = true;
   actionError.value = "";
   try {
-    await adminApi.reactivateUser(userId);
+    const userId = String(row.userId);
+    if (activate) {
+      await adminApi.reactivateUser(userId);
+    } else {
+      await adminApi.suspendUser(userId);
+    }
     reload.value++;
-    ui.toast("계정을 다시 활성화했습니다. 사용자가 다시 로그인할 수 있습니다.");
+    ui.toast(
+      activate
+        ? "계정을 다시 활성화했습니다. 사용자가 다시 로그인할 수 있습니다."
+        : "계정을 비활성화하고 로그인 세션을 종료했습니다.",
+    );
   } catch (cause) {
     actionError.value = handleError(cause);
   } finally {
@@ -567,28 +577,37 @@ async function reactivateUser(userId: string, event: Event) {
                   >
                     메시지 보기
                   </button>
-                  <select
-                    v-else-if="
-                      row.role === 'user' && !row.deletedAt && row.suspendedAt
-                    "
-                    class="admin-input admin-status-select"
-                    :aria-label="`${row.userId} 계정 상태 변경`"
-                    :disabled="saving"
-                    @change="reactivateUser(String(row.userId), $event)"
+                  <div
+                    v-else-if="row.role === 'user' && !row.deletedAt"
+                    class="admin-user-actions"
                   >
-                    <option value="suspended">비활성</option>
-                    <option value="active">활성화</option>
-                  </select>
-                  <button
-                    v-else-if="
-                      row.role === 'user' && !row.deletedAt && !row.suspendedAt
-                    "
-                    class="btn btn-secondary"
-                    :disabled="saving"
-                    @click="revokeSessions(String(row.userId))"
-                  >
-                    세션 종료
-                  </button>
+                    <label class="admin-status-field">
+                      <span>계정 상태 관리</span>
+                      <span
+                        class="admin-status-control"
+                        :class="{ 'is-suspended': row.suspendedAt }"
+                      >
+                        <select
+                          :value="row.suspendedAt ? 'suspended' : 'active'"
+                          class="admin-input admin-status-select"
+                          :aria-label="`계정 상태 관리: ${row.userId}`"
+                          :disabled="saving"
+                          @change="changeAccountStatus(row, $event)"
+                        >
+                          <option value="suspended">비활성화</option>
+                          <option value="active">활성화</option>
+                        </select>
+                      </span>
+                    </label>
+                    <button
+                      v-if="!row.suspendedAt"
+                      class="btn btn-secondary"
+                      :disabled="saving"
+                      @click="revokeSessions(String(row.userId))"
+                    >
+                      세션 종료
+                    </button>
+                  </div>
                   <span v-else>—</span>
                 </td>
               </tr>
@@ -853,8 +872,84 @@ async function reactivateUser(userId: string, event: Event) {
   margin-top: 0.35rem;
   color: var(--color-muted);
 }
+.admin-user-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 7.25rem;
+}
+.admin-status-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.admin-status-field > span:first-child {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.admin-status-control {
+  --status-ink: #365340;
+  --status-border: #b6c8b3;
+  --status-surface: #edf4eb;
+  --status-hover: #e2eddf;
+  position: relative;
+}
+.admin-status-control.is-suspended {
+  --status-ink: #843e32;
+  --status-border: #d9b4aa;
+  --status-surface: #fcf0ec;
+  --status-hover: #f9e5df;
+}
+.admin-status-control::before,
+.admin-status-control::after {
+  position: absolute;
+  top: 50%;
+  color: var(--status-ink);
+  content: "";
+  pointer-events: none;
+}
+.admin-status-control::before {
+  left: 0.7rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translateY(-50%);
+}
+.admin-status-control::after {
+  right: 0.8rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-70%) rotate(45deg);
+}
 .admin-status-select {
-  min-width: 6.5rem;
+  appearance: none;
+  min-height: 2.75rem;
+  border-color: var(--status-border);
+  border-radius: 0.65rem;
+  padding: 0.55rem 1.65rem 0.55rem 1.45rem;
+  background: var(--status-surface);
+  color: var(--status-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.admin-status-select:hover:not(:disabled) {
+  background: var(--status-hover);
+}
+.admin-status-select:focus-visible {
+  outline: 2px solid var(--status-ink);
+  outline-offset: 2px;
+}
+.admin-status-control:has(:disabled) {
+  opacity: 0.65;
+}
+.admin-status-select:disabled {
+  cursor: wait;
 }
 .admin-table tbody tr:nth-child(even) {
   background: #fdf6ee;

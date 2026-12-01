@@ -88,10 +88,19 @@ export class AdminDashboardService {
     });
   }
 
-  async revokeSessions(userId: string) {
+  revokeSessions(userId: string) {
+    return this.invalidateSessions(userId, false);
+  }
+
+  suspendUser(userId: string) {
+    return this.invalidateSessions(userId, true);
+  }
+
+  private async invalidateSessions(userId: string, suspend: boolean) {
     const result = await this.db.getRepository(User).update(
       { userId, role: 'user', deletedAt: IsNull(), suspendedAt: IsNull() },
       {
+        ...(suspend ? { suspendedAt: new Date() } : {}),
         refreshTokenHash: null,
         refreshTokenExpiresAt: null,
         authVersion: () => '`auth_version` + 1',
@@ -99,7 +108,9 @@ export class AdminDashboardService {
     );
     if (!result.affected)
       throw new NotFoundException(
-        '세션을 종료할 수 있는 사용자 계정을 찾을 수 없습니다.',
+        suspend
+          ? '비활성화할 수 있는 사용자 계정을 찾을 수 없습니다.'
+          : '세션을 종료할 수 있는 사용자 계정을 찾을 수 없습니다.',
       );
     return { userId };
   }

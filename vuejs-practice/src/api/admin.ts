@@ -60,6 +60,11 @@ export const adminApi = {
       method: "POST",
     });
   },
+  suspendUser(userId: string) {
+    return api(`/admin/users/${encodeURIComponent(userId)}/suspend`, {
+      method: "PATCH",
+    });
+  },
   reactivateUser(userId: string) {
     return api(`/admin/users/${encodeURIComponent(userId)}/reactivate`, {
       method: "PATCH",

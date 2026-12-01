@@ -46,6 +46,12 @@ export class AdminDashboardController {
     return this.dashboard.revokeSessions(userId);
   }
 
+  @Patch('users/:userId/suspend')
+  @Header('Cache-Control', 'no-store')
+  suspendUser(@Param('userId') userId: string) {
+    return this.dashboard.suspendUser(userId);
+  }
+
   @Patch('users/:userId/reactivate')
   @Header('Cache-Control', 'no-store')
   reactivateUser(@Param('userId') userId: string) {
