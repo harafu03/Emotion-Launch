@@ -6,10 +6,17 @@
 
 ## 시연 미리보기
 
-| 편지에서 1:1 대화까지 | 신고 접수에서 관리자 처리까지 |
-| --- | --- |
-| [![1:1 대화 장면 8초 미리보기](docs/videos/chat-preview.gif)](docs/videos/1.mp4) | [![관리자 신고 처리 장면 8초 미리보기](docs/videos/moderation-preview.gif)](docs/videos/2.mp4) |
-| 1편 · 0:43–0:51 | 2편 · 0:33–0:41 |
+### 편지에서 1:1 대화까지
+
+[![1:1 대화 장면 8초 미리보기](docs/videos/chat-preview.gif)](docs/videos/1.mp4)
+
+1편 · 0:43–0:51
+
+### 신고 접수에서 관리자 처리까지
+
+[![관리자 신고 처리 장면 8초 미리보기](docs/videos/moderation-preview.gif)](docs/videos/2.mp4)
+
+2편 · 0:33–0:41
 
 ### 전체 시연 영상
 
