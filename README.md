@@ -6,6 +6,12 @@
 
 ## 시연 미리보기
 
+### 감정 보내기와 실시간 수신
+
+[![왼쪽에서 감정을 보내면 오른쪽 수신자 화면에 마음 도착 팝업이 뜨는 장면](docs/videos/realtime-receive-preview.gif)](docs/videos/1.mp4)
+
+1편 · 0:18–0:24
+
 ### 편지에서 1:1 대화까지
 
 [![1:1 대화 장면 8초 미리보기](docs/videos/chat-preview.gif)](docs/videos/1.mp4)
