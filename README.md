@@ -4,6 +4,27 @@
 
 감정발사는 자신의 감정을 낯선 사용자에게 직접 전달하고, 공감과 대화를 통해 서로 연결되는 실시간 감정 교류 웹 서비스입니다. 시연 영상의 UI 브랜드는 **하라후 (HARAFU)** 입니다.
 
+## 시연 미리보기
+
+| 편지에서 1:1 대화까지 | 신고 접수에서 관리자 처리까지 |
+| --- | --- |
+| [![1:1 대화 장면 8초 미리보기](docs/videos/chat-preview.gif)](docs/videos/1.mp4) | [![관리자 신고 처리 장면 8초 미리보기](docs/videos/moderation-preview.gif)](docs/videos/2.mp4) |
+| 1편 · 0:43–0:51 | 2편 · 0:33–0:41 |
+
+### 전체 시연 영상
+
+**1편 · 마음 보내기, 실시간 수신, 1:1 대화** · 0:58
+
+<video src="docs/videos/1.mp4" controls preload="none" poster="docs/screenshots/receive.png" width="760"></video>
+
+[1편 MP4 열기](docs/videos/1.mp4)
+
+**2편 · 신고 접수와 관리자 처리** · 0:45
+
+<video src="docs/videos/2.mp4" controls preload="none" width="760"></video>
+
+[2편 MP4 열기](docs/videos/2.mp4)
+
 ## 프로젝트 소개
 
 일반적인 게시판처럼 글을 올리고 반응을 기다리는 대신, 감정을 편지 형태로 전달하고 상대방이 받아볼 수 있도록 설계했습니다. 익명 전달에서 시작해 감정에 대한 이야기를 나누고, 상호 동의를 통해 1:1 대화로 이어지는 것이 핵심입니다.
@@ -23,33 +44,17 @@
 
 ## 서비스 화면
 
-### 1. 운용 영상
+### 마음 쉼터
 
-<video src="docs/videos/1.mp4" controls width="100%"></video>
+<img src="docs/screenshots/home.png" alt="도착한 마음을 확인하고 새 마음을 보낼 수 있는 홈 화면" width="760">
 
-### 2. 운용 영상
+| 마음 보내기 | 실시간 수신 |
+| --- | --- |
+| ![편지의 내용과 전달 인원을 설정하는 화면](docs/screenshots/compose.png) | ![도착한 마음을 열거나 보관하는 알림](docs/screenshots/receive.png) |
 
-<video src="docs/videos/2.mp4" controls width="100%"></video>
-
-### 1. 마음 쉼터
-
-<img src="docs/screenshots/home.png" alt="마음 쉼터" width="480">
-
-### 2. 마음 보내기
-
-<img src="docs/screenshots/compose.png" alt="감정 작성 및 전달 인원 설정" width="480">
-
-### 3. 실시간 감정 수신
-
-<img src="docs/screenshots/receive.png" alt="마음 도착 팝업" width="480">
-
-### 4. 마음 보관함
-
-<img src="docs/screenshots/archive.png" alt="보낸 마음 보관함" width="480">
-
-### 5. 1:1 대화
-
-<img src="docs/screenshots/chat.png" alt="둘만의 이야기" width="480">
+| 마음 보관함 | 1:1 대화 |
+| --- | --- |
+| ![받은 마음과 보낸 마음을 확인하는 보관함](docs/screenshots/archive.png) | ![메시지를 주고받는 1:1 대화 화면](docs/screenshots/chat.png) |
 
 ## 사용자 흐름
 
