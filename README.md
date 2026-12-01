@@ -56,6 +56,20 @@
 | --- | --- |
 | ![받은 마음과 보낸 마음을 확인하는 보관함](docs/screenshots/archive.png) | ![메시지를 주고받는 1:1 대화 화면](docs/screenshots/chat.png) |
 
+### 이야기 게시판
+
+| 일상 이야기 | 익명 이야기 |
+| --- | --- |
+| ![사용자 아이디와 함께 일상 글을 나누는 게시판](docs/screenshots/board-general.png) | ![작성자 이름 없이 마음을 나누는 게시판](docs/screenshots/board-anonymous.png) |
+
+### 나의 공간
+
+<img src="docs/screenshots/my-space.png" alt="프로필과 마음의 온도를 확인하는 나의 공간" width="760">
+
+| 알림 설정 | 내 신고 처리 현황 |
+| --- | --- |
+| ![감정 수신, 댓글, 대화 신청 알림을 설정하는 화면](docs/screenshots/notification-settings.png) | ![접수한 신고의 검토 상태와 관리자 답변을 확인하는 화면](docs/screenshots/report-history.png) |
+
 ## 사용자 흐름
 
 ```mermaid
