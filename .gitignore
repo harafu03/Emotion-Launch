@@ -1,6 +1,27 @@
-# Keep dependency trees, build output, and local credentials out of new changes.
+# Dependencies
+node_modules/
 **/node_modules/
+
+# Build output
 **/dist/
+**/build/
+**/.next/
+**/coverage/
+
+# Local credentials and environment files
 **/.env
 **/.env.*
 !**/.env.example
+
+# Logs and caches
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+**/.cache/
+
+# Archives and OS/editor files
+*.zip
+.DS_Store
+Thumbs.db
